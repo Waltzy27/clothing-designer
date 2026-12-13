@@ -134,6 +134,36 @@ function dedupeRing(r: readonly Point2D[]): Ring {
   return out;
 }
 
+/** True when two non-adjacent edges of the ring properly cross. */
+export function ringSelfIntersects(r: readonly Point2D[]): boolean {
+  const n = r.length;
+  const o = (a: Point2D, b: Point2D, c: Point2D): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const opposite = (x: number, y: number): boolean => (x > 1e-12 && y < -1e-12) || (x < -1e-12 && y > 1e-12);
+  for (let i = 0; i < n; i++) {
+    const a = r[i]!;
+    const b = r[(i + 1) % n]!;
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      const c = r[j]!;
+      const d = r[(j + 1) % n]!;
+      if (opposite(o(a, b, c), o(a, b, d)) && opposite(o(c, d, a), o(c, d, b))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Same effect as shapely's Polygon(ring).buffer(0): a valid ring is returned as is; a self-crossing ring keeps only
+ * the regions wound the same way as the ring's net orientation.
+ */
+export function repairRing(ring: readonly Point2D[]): Shape[] {
+  const pts = dedupeRing(orient(ring, true));
+  if (pts.length < 3) return [];
+  if (!ringSelfIntersects(pts)) return [{ outer: pts, holes: [] }];
+  const path = toPath(pts);
+  return classify(union([path], [path], FillRule.Positive));
+}
+
 /**
  * Raw (self-intersecting) offset curve of a counter-clockwise ring, using the same join rules as GEOS/JTS buffer
  * with mitre joins: a mitre up to `mitreLimit * distance`, then a clipped (limited) mitre. Positive distance grows

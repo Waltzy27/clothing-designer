@@ -1,4 +1,4 @@
-import { boolOp, boundsOf, closeRing, largestShape, offsetRing, openRing, shapeArea, signedArea } from './clip';
+import { boolOp, boundsOf, closeRing, largestShape, offsetRing, openRing, repairRing, shapeArea, signedArea } from './clip';
 import type { Ring, Shape } from './clip';
 import { cubicBezier, generateHardwareGeometry, linspace, makeGrainline, polylineLength } from './geometry';
 import type { CutoutFeature, PatternPiece, Point2D } from './types';
@@ -11,7 +11,7 @@ export { signedArea };
 export function offsetPolygon(pts: readonly Point2D[], allowanceCm: number, onFold = false): Point2D[] {
   if (allowanceCm <= 0.001 || pts.length < 3) return pts.slice();
   try {
-    let shapes = offsetRing(pts, allowanceCm, MITER_LIMIT);
+    let shapes = repairRing(pts).flatMap((s) => offsetRing(s.outer, allowanceCm, MITER_LIMIT));
     let best = largestShape(shapes);
     if (!best) return pts.slice();
     if (onFold) {
@@ -113,8 +113,9 @@ export function mirrorPieceShapes(p: PatternPiece): Shape[] {
 
 /** Python: recompute_piece_geometry. Mutates the piece in place. */
 export function recomputePieceGeometry(p: PatternPiece): void {
-  const base: Shape = { outer: openRing(p.sewOutline), holes: [] };
-  const origArea = Math.max(1e-3, Math.abs(signedArea(base.outer)));
+  const repaired = repairRing(p.sewOutline);
+  const base: Shape = repaired.length === 1 ? repaired[0]! : { outer: openRing(p.sewOutline), holes: [] };
+  const origArea = Math.max(1e-3, shapeArea(base));
   let eff: Shape = base;
   for (const c of p.cutouts) {
     try {
