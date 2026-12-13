@@ -3,6 +3,7 @@ import { exportDxfAama, exportPdfA0, exportPdfTiled } from '../engine/exporters'
 import { renderPdf } from '../engine/pdfRender';
 import { cupDiffCm, estimatedCupLabel } from '../engine/types';
 import type { GenerationResult, PatternPiece } from '../engine/types';
+import { AssembledView, BACKDROPS } from './assembledView';
 import { download, el } from './dom';
 import { EditHistory, addCutout, addHardware, buildHud, clearCutouts, clearHardware, resetPiece } from './editing';
 import type { Child } from './dom';
@@ -13,6 +14,7 @@ import {
 } from './generation';
 import type { MeasurementState, Units } from './generation';
 import { ACCESSORY_FIELDS, ATTACHMENT_MODES, BODY_FIELDS, BUST_MODES, CUTOUT_SHAPES, HARDWARE_TYPES, SIZE_PRESETS_CM } from './options';
+import { FIBER_COLORS } from './fabricTile';
 import { PatternView } from './patternView';
 
 export function startApp(root: HTMLElement): void {
@@ -27,6 +29,11 @@ export function startApp(root: HTMLElement): void {
   const history = new EditHistory();
 
   const view = new PatternView();
+  const viz = new AssembledView();
+  let viewTab = 0;
+  let backdrop = BACKDROPS[0]!;
+  let fiberName = Object.keys(FIBER_COLORS)[0]!;
+  const coverage = el('span', { class: 'coverage', text: 'Fiber Coverage: --%' });
   const hud = el('div', { class: 'hud', text: 'Click a piece to select it. Drag to pan, scroll to zoom.' });
   const manifest = el('pre', { class: 'manifest' });
   const tableBox = el('div', { class: 'table-box' });
@@ -54,10 +61,26 @@ export function startApp(root: HTMLElement): void {
     }
   }
 
+  function refreshViz(): void {
+    if (!result || viewTab !== 1) return;
+    try {
+      const cov = viz.render(result, FIBER_COLORS[fiberName]!, backdrop);
+      if (result.discipline === 'Hybrid Multi-Craft' || result.discipline === 'Performance & Activewear') {
+        coverage.textContent = 'Multi-Zone / Sheer-Opaque Density Active';
+      } else {
+        const desc = cov < 45 ? 'Very Open / Sheer' : cov < 72 ? 'Semi-Sheer / Openwork' : cov < 90 ? 'Dense / Slight Light' : 'Opaque';
+        coverage.textContent = `Fiber Coverage: ${cov.toFixed(0)}% (${desc})`;
+      }
+    } catch (e) {
+      coverage.textContent = `Visualizer error: ${(e as Error).message}`;
+    }
+  }
+
   function drawResult(fit: boolean): void {
     if (!result) return;
     view.render(result, { showSa, showSupport }, fit);
     updateHud();
+    refreshViz();
   }
 
   function setHud(text: string, warn: boolean): void {
@@ -75,6 +98,7 @@ export function startApp(root: HTMLElement): void {
     view.refresh();
     drawOutputs();
     updateHud();
+    refreshViz();
   }
 
   view.onSelect = () => updateHud();
@@ -84,6 +108,7 @@ export function startApp(root: HTMLElement): void {
   view.onEdited = () => {
     drawOutputs();
     updateHud();
+    refreshViz();
   };
   view.onInfo = (text) => updateHud(text);
 
@@ -347,6 +372,40 @@ export function startApp(root: HTMLElement): void {
     else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
   });
 
+
+  // ---------------------------------------------------------------------------------------- view tabs
+  const backdropSel = selectOf(BACKDROPS, backdrop);
+  backdropSel.addEventListener('change', () => {
+    backdrop = backdropSel.value;
+    refreshViz();
+  });
+  const colorSel = selectOf(Object.keys(FIBER_COLORS), fiberName);
+  colorSel.addEventListener('change', () => {
+    fiberName = colorSel.value;
+    refreshViz();
+  });
+  const editorPane = el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, hud, view.root as unknown as Node);
+  const vizPane = el('div', { class: 'view-wrap' },
+    el('div', { class: 'bar' }, 'Backdrop:', backdropSel, 'Fiber / Fabric Color:', colorSel, coverage),
+    viz.root as unknown as Node,
+  );
+  const viewTabs = el('div', { class: 'tab-buttons' });
+  function drawViewTabs(): void {
+    viewTabs.replaceChildren();
+    ['CAD Pattern Editor', 'Assembled Visualizer'].forEach((title, i) => {
+      const b = el('button', { class: i === viewTab ? 'tab active' : 'tab', text: title });
+      b.addEventListener('click', () => {
+        viewTab = i;
+        editorPane.style.display = i === 0 ? 'flex' : 'none';
+        vizPane.style.display = i === 1 ? 'flex' : 'none';
+        drawViewTabs();
+        refreshViz();
+      });
+      viewTabs.append(b);
+    });
+  }
+  vizPane.style.display = 'none';
+
   // ---------------------------------------------------------------------------------------- header
   function button(label: string, cls: string, onClick: () => void): HTMLElement {
     const b = el('button', { class: cls, text: label });
@@ -391,7 +450,9 @@ export function startApp(root: HTMLElement): void {
       measurementsBox,
       el('div', { class: 'col middle' }, tabsBox, formBox),
       el('div', { class: 'col right' },
-        el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, hud, view.root as unknown as Node),
+        viewTabs,
+        editorPane,
+        vizPane,
         outputTabs,
         el('div', { class: 'outputs' }, manifest, tableBox),
       ),
@@ -401,5 +462,6 @@ export function startApp(root: HTMLElement): void {
   drawTabs();
   drawForm();
   drawOutputTabs();
+  drawViewTabs();
   regenerate();
 }

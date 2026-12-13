@@ -44,3 +44,4 @@ button.cutout:hover { background: #e11d48; }
 button.hardware { background: #b45309; }
 button.hardware:hover { background: #d97706; }
 .handle { cursor: grab; }
+.coverage { color: #80ed99; font-weight: 700; padding-left: 12px; }
