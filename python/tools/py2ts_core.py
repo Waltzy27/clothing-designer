@@ -426,7 +426,11 @@ class Emitter:
             if at == 'copy': return f'pyList({base})'
             if at == 'pop': return f'{self.paren(base)}.pop({", ".join(args)})'
             if at == 'clear': return f'pyClear({base})'
-            raise NotImplementedError(f'method .{at} line {n.lineno}')
+            if at == 'isalnum': return f'pyIsAlnum({base})'
+            call_args = list(args)
+            if kw:
+                call_args.append('{' + ', '.join(f'{k}: {self.expr(v, c)}' for k, v in kw.items()) + '}')
+            return f'{self.paren(base)}.{camel(at)}({", ".join(call_args)})'
         raise NotImplementedError('call target')
 
     def call_with_sig(self, fname, sig, n, args, kw, c, cls=None):
@@ -575,7 +579,7 @@ class Emitter:
         out.append(f'{P}}}')
         return out
 
-RUNTIME_NAMES = ['truthy','pyEq','pyIn','pyAdd','pyMul','pyMod','pySlice','pyAt','pyGet','pyMax','pyMin','pySum','pyAny','pyAll','pyRange','pyEnumerate','pyZip','pyReversed','pySorted','pyNext','pyLen','pyStr','pyFmt','pyRound','pyRoundN','pyList','pyAnd','pyOr','pyRadians','pyDegrees','pyClear']
+RUNTIME_NAMES = ['pyIsAlnum','truthy','pyEq','pyIn','pyAdd','pyMul','pyMod','pySlice','pyAt','pyGet','pyMax','pyMin','pySum','pyAny','pyAll','pyRange','pyEnumerate','pyZip','pyReversed','pySorted','pyNext','pyLen','pyStr','pyFmt','pyRound','pyRoundN','pyList','pyAnd','pyOr','pyRadians','pyDegrees','pyClear']
 
 
 # ---- property rewrite: BodyMeasurements @property -> helper function calls
@@ -591,3 +595,4 @@ def _attribute_with_props(self, n, c):
 
 Emitter.e_Attribute = _attribute_with_props
 EXTERN['crochet_table'] = ('crochetTable', 'crochet')
+EXTERN['_dedupe_closed_ring'] = ('dedupeClosedRing', 'geometry')

@@ -17,14 +17,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import py2ts_core as core  # noqa: E402
 import split_v8  # noqa: E402
 
-ORDER = ['catalogs', 'sloper', 'accessories', 'performance', 'bom', 'generators']
+ORDER = ['catalogs', 'sloper', 'accessories', 'performance', 'bom', 'generators', 'exporters']
 HAND = {
-    'geometry': ['cubicBezier', 'polylineLength', 'makeGrainline', 'linspace', 'computeLiveSeamDeltas', 'generateHardwareGeometry'],
+    'exportShims': ['RL_MM', 'ezdxf', 'rlCanvas'],
+    'geometry': ['dedupeClosedRing', 'cubicBezier', 'polylineLength', 'makeGrainline', 'linspace', 'computeLiveSeamDeltas', 'generateHardwareGeometry'],
     'polygon': ['offsetPolygon', 'recomputePieceGeometry', 'cutoutPerimeter'],
     'types': ['createPatternPiece', 'frameBust', 'cupDiffCm', 'estimatedCupLabel'],
     'factories': ['createGenerationResult', 'createCutoutFeature', 'createHardwareAnchor'],
     'crochet': ['crochetTable'],
 }
+
+
+def patch_export(n):
+    """Exporters write files with ezdxf/reportlab; the TypeScript version returns the document instead."""
+    n = copy.deepcopy(n)
+    if n.name == 'export_dxf_aama':
+        n.body = [s for s in n.body if not (isinstance(s, ast.With) or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
+                  and getattr(s.value.func, 'attr', '') == 'saveas'))]
+        n.body.append(ast.parse('return doc').body[0])
+    elif n.name in ('export_pdf_a0', 'export_pdf_tiled'):
+        n.body.append(ast.parse('return c').body[0])
+    return n
 
 
 def main(src_path, out_dir):
@@ -65,6 +78,7 @@ def main(src_path, out_dir):
                 nodes.append(n)
         mods[mod] = nodes
     mods['bom'] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'format_hardware_and_cutout_bom']
+    mods['exporters'] = [patch_export(n) for n in tree.body if (split_v8.top_name(n) and module_of.get(split_v8.top_name(n)) == 'export')]
 
     emitted = {}
     for mod in ORDER:
