@@ -1,0 +1,310 @@
+import { computeLiveSeamDeltas } from '../engine/geometry';
+import { writeDxf } from '../engine/dxfWriter';
+import { exportDxfAama, exportPdfA0, exportPdfTiled } from '../engine/exporters';
+import { renderPdf } from '../engine/pdfRender';
+import { cupDiffCm, estimatedCupLabel } from '../engine/types';
+import type { GenerationResult, PatternPiece } from '../engine/types';
+import { download, el } from './dom';
+import type { Child } from './dom';
+import { TABS, normalize } from './formLogic';
+import type { FieldDef, FormState, FormValue, TabDef } from './formLogic';
+import {
+  applySizePreset, defaultMeasurementState, generateForTab, readBody, setUnits,
+} from './generation';
+import type { MeasurementState, Units } from './generation';
+import { ACCESSORY_FIELDS, BODY_FIELDS, BUST_MODES, SIZE_PRESETS_CM } from './options';
+import { PatternView } from './patternView';
+
+export function startApp(root: HTMLElement): void {
+  const ms: MeasurementState = defaultMeasurementState();
+  const forms: FormState[] = TABS.map((t) => t.defaults());
+  let tabIndex = 0;
+  let sizePreset = 'US 6 (S/M)';
+  let result: GenerationResult | null = null;
+  let showSa = true;
+  let showSupport = true;
+  let timer: number | undefined;
+
+  const view = new PatternView();
+  const hud = el('div', { class: 'hud', text: 'Click a piece to select it. Drag to pan, scroll to zoom.' });
+  const manifest = el('pre', { class: 'manifest' });
+  const tableBox = el('div', { class: 'table-box' });
+  const measurementsBox = el('div', { class: 'panel measurements' });
+  const tabsBox = el('div', { class: 'tab-buttons' });
+  const formBox = el('div', { class: 'panel form' });
+  const outputTabs = el('div', { class: 'tab-buttons small' });
+  let outputIndex = 0;
+
+  // ---------------------------------------------------------------------------------------- generation
+  function schedule(): void {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(regenerate, 120);
+  }
+
+  function regenerate(): void {
+    try {
+      result = generateForTab(TABS[tabIndex]!, ms, forms[tabIndex]!);
+      view.selected = 0;
+      drawResult(true);
+      drawOutputs();
+    } catch (e) {
+      setHud(`Could not generate this pattern: ${(e as Error).message}`, true);
+    }
+  }
+
+  function drawResult(fit: boolean): void {
+    if (!result) return;
+    view.render(result, { showSa, showSupport }, fit);
+    const p = view.selectedPiece();
+    if (p) describeSelection(p);
+  }
+
+  function setHud(text: string, warn: boolean): void {
+    hud.textContent = text;
+    hud.classList.toggle('warn', warn);
+  }
+
+  function describeSelection(p: PatternPiece): void {
+    if (!result) return;
+    const parts = [`Selected: ${p.name} (${p.cutQty})`];
+    let warn = false;
+    for (const [name, a, b] of computeLiveSeamDeltas(result.pieces)) {
+      const diff = a - b;
+      if (Math.abs(diff) > 0.6 && !name.includes('Sleeve')) warn = true;
+      parts.push(`${name}: ${a.toFixed(1)} vs ${b.toFixed(1)} cm (Δ${diff.toFixed(1)})`);
+    }
+    setHud(parts.join('  •  '), warn);
+  }
+
+  view.onSelect = (_i, p) => describeSelection(p);
+
+  // ---------------------------------------------------------------------------------------- outputs
+  function drawOutputs(): void {
+    if (!result) return;
+    manifest.textContent = result.seamMapText;
+    tableBox.replaceChildren();
+    const table = el('table', { class: 'craft-table' });
+    const headers: string[] = result.craftTableHeaders.length > 0 ? result.craftTableHeaders : ['Piece Name', 'Type', 'Cut Qty / Craft Zone', 'Construction Notes'];
+    const rows: string[][] =
+      result.craftTableHeaders.length > 0
+        ? result.craftTableRows
+        : result.pieces.map((p: PatternPiece) => [p.name, p.craftOverride ?? p.category, p.cutQty, p.notes]);
+    table.append(el('thead', {}, el('tr', {}, ...headers.map((h) => el('th', { text: h })))));
+    table.append(el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c }))))));
+    tableBox.append(table);
+    manifest.style.display = outputIndex === 0 ? 'block' : 'none';
+    tableBox.style.display = outputIndex === 1 ? 'block' : 'none';
+  }
+
+  function drawOutputTabs(): void {
+    outputTabs.replaceChildren();
+    ['Seam, Elastic & Hardware BOM Manifest', 'Pieces / Crochet / Macramé Table'].forEach((title, i) => {
+      const b = el('button', { class: i === outputIndex ? 'tab active' : 'tab', text: title });
+      b.addEventListener('click', () => {
+        outputIndex = i;
+        drawOutputTabs();
+        drawOutputs();
+      });
+      outputTabs.append(b);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------- forms
+  function control(f: FieldDef, tab: TabDef, s: FormState): HTMLElement {
+    const enabled = f.enabled ? f.enabled(s) : true;
+    const commit = (v: FormValue): void => {
+      s[f.key] = v;
+      tab.onChange?.(f.key, s);
+      normalize(tab, s);
+      drawForm();
+      schedule();
+    };
+    if (f.type === 'select') {
+      const sel = el('select', {});
+      for (const o of f.options!(s)) {
+        const opt = el('option', { value: o, text: o });
+        if (o === String(s[f.key])) opt.selected = true;
+        sel.append(opt);
+      }
+      sel.disabled = !enabled;
+      sel.addEventListener('change', () => commit(sel.value));
+      return sel;
+    }
+    if (f.type === 'checkbox') {
+      const box = el('input', { type: 'checkbox' });
+      box.checked = Boolean(s[f.key]);
+      box.disabled = !enabled;
+      box.addEventListener('change', () => commit(box.checked));
+      return el('label', { class: 'check' }, box, ' ' + f.label);
+    }
+    const input = el('input', { type: 'number', min: String(f.min ?? ''), max: String(f.max ?? ''), step: String(f.step ?? 'any') });
+    input.value = String(s[f.key]);
+    input.disabled = !enabled;
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (Number.isFinite(v)) commit(Math.min(f.max ?? v, Math.max(f.min ?? v, v)));
+    });
+    return f.suffix ? el('span', { class: 'with-suffix' }, input, el('span', { class: 'suffix', text: f.suffix })) : input;
+  }
+
+  function numberRow(label: string, value: number, min: number, max: number, step: number, onChange: (v: number) => void): HTMLElement {
+    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(step) });
+    input.value = String(Math.round(value * 100) / 100);
+    input.addEventListener('change', () => {
+      const v = Number(input.value);
+      if (Number.isFinite(v)) onChange(Math.min(max, Math.max(min, v)));
+    });
+    return el('label', { class: 'row' }, el('span', { class: 'lbl', text: label + ':' }), input);
+  }
+
+  function drawForm(): void {
+    const tab = TABS[tabIndex]!;
+    const s = forms[tabIndex]!;
+    formBox.replaceChildren(el('h3', { text: tab.heading }));
+    for (const f of tab.fields) {
+      if (f.type === 'checkbox') formBox.append(el('div', { class: 'row' }, control(f, tab, s)));
+      else formBox.append(el('label', { class: 'row' }, el('span', { class: 'lbl', text: f.label + ':' }), control(f, tab, s)));
+    }
+    if (tab.id === 'accessory' || tab.id === 'performance') {
+      formBox.append(el('h3', { text: 'Accessory, Leg & Corset Measurements (cm)' }));
+      for (const [key, label, min, max, step] of ACCESSORY_FIELDS) {
+        formBox.append(numberRow(label, ms.accessory[key]!, min, max, step, (v) => {
+          ms.accessory[key] = v;
+          schedule();
+        }));
+      }
+      if (tab.id === 'performance') {
+        formBox.append(el('p', { class: 'note', text: 'Leg inseams and thigh, knee, ankle and crotch measurements are shared with the accessory panel.' }));
+      }
+    }
+  }
+
+  function drawTabs(): void {
+    tabsBox.replaceChildren();
+    TABS.forEach((t, i) => {
+      const b = el('button', { class: i === tabIndex ? 'tab active' : 'tab', text: t.title });
+      b.addEventListener('click', () => {
+        tabIndex = i;
+        drawTabs();
+        drawForm();
+        regenerate();
+      });
+      tabsBox.append(b);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------- measurements
+  function cupText(): string {
+    const m = readBody(ms);
+    return `Cup Diff: ${cupDiffCm(m).toFixed(1)} cm (${estimatedCupLabel(m)})`;
+  }
+
+  function drawMeasurements(): void {
+    measurementsBox.replaceChildren(el('h3', { text: 'Body Size & Fit Engine' }));
+    const units = el('select', {});
+    for (const [v, label] of [['cm', 'Centimeters (cm)'], ['in', 'Inches (in)']] as const) {
+      const o = el('option', { value: v, text: label });
+      o.selected = ms.units === v;
+      units.append(o);
+    }
+    units.addEventListener('change', () => {
+      setUnits(ms, units.value as Units);
+      drawMeasurements();
+      schedule();
+    });
+    const preset = el('select', {});
+    for (const k of Object.keys(SIZE_PRESETS_CM)) {
+      const o = el('option', { value: k, text: k });
+      o.selected = k === sizePreset;
+      preset.append(o);
+    }
+    preset.addEventListener('change', () => {
+      sizePreset = preset.value;
+      applySizePreset(ms, sizePreset);
+      drawMeasurements();
+      schedule();
+    });
+    const bust = el('select', {});
+    for (const b of BUST_MODES) {
+      const o = el('option', { value: b, text: b });
+      o.selected = b === ms.bustMode;
+      bust.append(o);
+    }
+    const cup = el('div', { class: 'cup', text: cupText() });
+    bust.addEventListener('change', () => {
+      ms.bustMode = bust.value;
+      cup.textContent = cupText();
+      schedule();
+    });
+    measurementsBox.append(
+      el('label', { class: 'row' }, el('span', { class: 'lbl', text: 'Units:' }), units),
+      el('label', { class: 'row' }, el('span', { class: 'lbl', text: 'Preset:' }), preset),
+      el('label', { class: 'row' }, el('span', { class: 'lbl', text: 'Bust Fit:' }), bust),
+      cup,
+      el('h3', { text: "Women's Tailoring Measurements" }),
+    );
+    for (const [key, label] of BODY_FIELDS) {
+      measurementsBox.append(numberRow(label, ms.body[key], 3, 240, 0.1, (v) => {
+        ms.body[key] = v;
+        cup.textContent = cupText();
+        schedule();
+      }));
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------- header
+  function button(label: string, cls: string, onClick: () => void): HTMLElement {
+    const b = el('button', { class: cls, text: label });
+    b.addEventListener('click', onClick);
+    return b;
+  }
+
+  function guarded(fn: (r: GenerationResult) => void): () => void {
+    return () => {
+      if (!result) return;
+      try {
+        fn(result);
+      } catch (e) {
+        setHud(`Export failed: ${(e as Error).message}`, true);
+      }
+    };
+  }
+
+  function checkbox(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
+    const box = el('input', { type: 'checkbox' });
+    box.checked = checked;
+    box.addEventListener('change', () => onChange(box.checked));
+    return el('label', { class: 'check' }, box, ' ' + label);
+  }
+
+  const header = el('div', { class: 'toolbar' }, ...([
+    button('Generate / Reset Pattern', 'primary', regenerate),
+    button('Export DXF (DrapeXD Net / 0 SA)', '', guarded((r) => download('pattern_drapexd_net.dxf', writeDxf(exportDxfAama(r, '', true).toModel()), 'application/dxf'))),
+    button('Export DXF (Cut / With SA)', 'secondary', guarded((r) => download('pattern_production_cut.dxf', writeDxf(exportDxfAama(r, '', false).toModel()), 'application/dxf'))),
+    button('Print A0 Plotter PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfA0(r, '').ops).save('pattern_A0_1to1.pdf'))),
+    button('Print Tiled Letter PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'US Letter').ops).save('pattern_tiled_letter.pdf'))),
+    button('Print Tiled A4 PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'A4').ops).save('pattern_tiled_a4.pdf'))),
+    button('Seam & BOM Text', 'secondary', guarded((r) => download('pattern_seam_map.txt', r.seamMapText, 'text/plain'))),
+    checkbox('Show Seam Allowance', true, (v) => { showSa = v; drawResult(false); }),
+    checkbox('Show Support Pieces', true, (v) => { showSupport = v; drawResult(false); }),
+  ] as Child[]));
+
+  root.replaceChildren(
+    el('h1', { class: 'title', text: "Clothing Designer — Parametric Pattern Studio" }),
+    header,
+    el('div', { class: 'layout' },
+      measurementsBox,
+      el('div', { class: 'col middle' }, tabsBox, formBox),
+      el('div', { class: 'col right' },
+        el('div', { class: 'view-wrap' }, hud, view.root as unknown as Node),
+        outputTabs,
+        el('div', { class: 'outputs' }, manifest, tableBox),
+      ),
+    ),
+  );
+  drawMeasurements();
+  drawTabs();
+  drawForm();
+  drawOutputTabs();
+  regenerate();
+}
