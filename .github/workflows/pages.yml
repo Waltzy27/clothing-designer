@@ -22,6 +22,15 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate parity fixtures from the Python engine
+        if: ${{ hashFiles('python/clothing_designer/__init__.py') != '' }}
+        working-directory: .
+        run: |
+          pip install numpy shapely
+          python python/tools/make_fixtures.py
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -29,6 +38,8 @@ jobs:
       - run: npm test
       - run: npm run build
       - uses: actions/configure-pages@v5
+        with:
+          path: web/dist
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web/dist

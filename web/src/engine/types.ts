@@ -1,4 +1,5 @@
 export type Point2D = readonly [number, number];
+export type Notch = readonly [number, number, number, number];
 
 export interface CutoutFeature {
   shape: string;
@@ -92,4 +93,127 @@ export function estimatedCupLabel(m: BodyMeasurements): string {
   if (diffIn < 5) return 'DD/E';
   if (diffIn < 6) return 'F/G';
   return 'G+';
+}
+
+export interface AccessoryMeasurements {
+  palmGirth: number;
+  middleFingerLen: number;
+  forearmGirth: number;
+  gloveLenFromWrist: number;
+  thighGirth: number;
+  kneeGirth: number;
+  calfGirth: number;
+  ankleGirth: number;
+  inseamLen: number;
+  crotchDepth: number;
+  headCirc: number;
+  crownDepth: number;
+  brimWidth: number;
+  capeLen: number;
+  veilLen: number;
+  waistReduction: number;
+  corsetPanels: number;
+}
+
+export const DEFAULT_ACCESSORY_MEASUREMENTS: AccessoryMeasurements = {
+  palmGirth: 18.5,
+  middleFingerLen: 7.8,
+  forearmGirth: 24,
+  gloveLenFromWrist: 42,
+  thighGirth: 56,
+  kneeGirth: 36,
+  calfGirth: 35,
+  ankleGirth: 22,
+  inseamLen: 78,
+  crotchDepth: 27,
+  headCirc: 56,
+  crownDepth: 18.5,
+  brimWidth: 10,
+  capeLen: 110,
+  veilLen: 180,
+  waistReduction: 8,
+  corsetPanels: 10,
+};
+
+export interface PatternPiece {
+  name: string;
+  category: string;
+  cutQty: string;
+  onFold: boolean;
+  sewOutline: Point2D[];
+  cutOutline: Point2D[];
+  darts: Point2D[][];
+  internalLines: Point2D[][];
+  notches: Notch[];
+  drillHoles: Point2D[];
+  grainline: readonly [Point2D, Point2D] | null;
+  foldLine: readonly [Point2D, Point2D] | null;
+  notes: string;
+  seamLengths: Record<string, number>;
+  seamIndexRanges: Record<string, readonly [number, number]>;
+  role: string;
+  saCm: number;
+  grainAngle: number;
+  originalSewOutline: Point2D[];
+  cutouts: CutoutFeature[];
+  hardware: HardwareAnchor[];
+  effectiveSewOutline: Point2D[];
+  computedHoles: Point2D[][];
+  computedCutHoles: Point2D[][];
+  hwInternalLines: Point2D[][];
+  hwDrillHoles: Point2D[];
+  isFullWidth: boolean;
+  craftOverride: string | null;
+  vizOverride: Record<string, unknown> | null;
+}
+
+export type PieceInit = Pick<PatternPiece, 'name' | 'category' | 'cutQty' | 'onFold' | 'sewOutline'> &
+  Partial<PatternPiece>;
+
+export function createPatternPiece(init: PieceInit): PatternPiece {
+  const piece: PatternPiece = {
+    cutOutline: [],
+    darts: [],
+    internalLines: [],
+    notches: [],
+    drillHoles: [],
+    grainline: null,
+    foldLine: null,
+    notes: '',
+    seamLengths: {},
+    seamIndexRanges: {},
+    role: '',
+    saCm: 1.5,
+    grainAngle: 0,
+    originalSewOutline: [],
+    cutouts: [],
+    hardware: [],
+    effectiveSewOutline: [],
+    computedHoles: [],
+    computedCutHoles: [],
+    hwInternalLines: [],
+    hwDrillHoles: [],
+    isFullWidth: false,
+    craftOverride: null,
+    vizOverride: null,
+    ...init,
+  };
+  if (piece.originalSewOutline.length === 0 && piece.sewOutline.length > 0) {
+    piece.originalSewOutline = [...piece.sewOutline];
+  }
+  if (piece.effectiveSewOutline.length === 0 && piece.sewOutline.length > 0) {
+    piece.effectiveSewOutline = [...piece.sewOutline];
+  }
+  return piece;
+}
+
+export interface GenerationResult {
+  discipline: string;
+  styleTitle: string;
+  pieces: PatternPiece[];
+  seamMapText: string;
+  craftTableHeaders: string[];
+  craftTableRows: string[][];
+  craftSummary: string;
+  vizParams: Record<string, unknown>;
 }
