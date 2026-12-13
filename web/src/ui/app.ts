@@ -1,10 +1,10 @@
-import { computeLiveSeamDeltas } from '../engine/geometry';
 import { writeDxf } from '../engine/dxfWriter';
 import { exportDxfAama, exportPdfA0, exportPdfTiled } from '../engine/exporters';
 import { renderPdf } from '../engine/pdfRender';
 import { cupDiffCm, estimatedCupLabel } from '../engine/types';
 import type { GenerationResult, PatternPiece } from '../engine/types';
 import { download, el } from './dom';
+import { EditHistory, addCutout, addHardware, buildHud, clearCutouts, clearHardware, resetPiece } from './editing';
 import type { Child } from './dom';
 import { TABS, normalize } from './formLogic';
 import type { FieldDef, FormState, FormValue, TabDef } from './formLogic';
@@ -12,7 +12,7 @@ import {
   applySizePreset, defaultMeasurementState, generateForTab, readBody, setUnits,
 } from './generation';
 import type { MeasurementState, Units } from './generation';
-import { ACCESSORY_FIELDS, BODY_FIELDS, BUST_MODES, SIZE_PRESETS_CM } from './options';
+import { ACCESSORY_FIELDS, ATTACHMENT_MODES, BODY_FIELDS, BUST_MODES, CUTOUT_SHAPES, HARDWARE_TYPES, SIZE_PRESETS_CM } from './options';
 import { PatternView } from './patternView';
 
 export function startApp(root: HTMLElement): void {
@@ -24,6 +24,7 @@ export function startApp(root: HTMLElement): void {
   let showSa = true;
   let showSupport = true;
   let timer: number | undefined;
+  const history = new EditHistory();
 
   const view = new PatternView();
   const hud = el('div', { class: 'hud', text: 'Click a piece to select it. Drag to pan, scroll to zoom.' });
@@ -44,6 +45,7 @@ export function startApp(root: HTMLElement): void {
   function regenerate(): void {
     try {
       result = generateForTab(TABS[tabIndex]!, ms, forms[tabIndex]!);
+      history.clear();
       view.selected = 0;
       drawResult(true);
       drawOutputs();
@@ -55,8 +57,7 @@ export function startApp(root: HTMLElement): void {
   function drawResult(fit: boolean): void {
     if (!result) return;
     view.render(result, { showSa, showSupport }, fit);
-    const p = view.selectedPiece();
-    if (p) describeSelection(p);
+    updateHud();
   }
 
   function setHud(text: string, warn: boolean): void {
@@ -64,19 +65,27 @@ export function startApp(root: HTMLElement): void {
     hud.classList.toggle('warn', warn);
   }
 
-  function describeSelection(p: PatternPiece): void {
+  function updateHud(active = ''): void {
     if (!result) return;
-    const parts = [`Selected: ${p.name} (${p.cutQty})`];
-    let warn = false;
-    for (const [name, a, b] of computeLiveSeamDeltas(result.pieces)) {
-      const diff = a - b;
-      if (Math.abs(diff) > 0.6 && !name.includes('Sleeve')) warn = true;
-      parts.push(`${name}: ${a.toFixed(1)} vs ${b.toFixed(1)} cm (Δ${diff.toFixed(1)})`);
-    }
-    setHud(parts.join('  •  '), warn);
+    const h = buildHud(result, view.selectedPiece(), active, view.editMode);
+    setHud(h.text, h.warn);
   }
 
-  view.onSelect = (_i, p) => describeSelection(p);
+  function afterEdit(): void {
+    view.refresh();
+    drawOutputs();
+    updateHud();
+  }
+
+  view.onSelect = () => updateHud();
+  view.onBeforeEdit = () => {
+    if (result) history.push(result);
+  };
+  view.onEdited = () => {
+    drawOutputs();
+    updateHud();
+  };
+  view.onInfo = (text) => updateHud(text);
 
   // ---------------------------------------------------------------------------------------- outputs
   function drawOutputs(): void {
@@ -252,6 +261,92 @@ export function startApp(root: HTMLElement): void {
     }
   }
 
+
+  // ---------------------------------------------------------------------------------------- editing
+  function selectOf(options: string[], value: string): HTMLSelectElement {
+    const sel = el('select', {});
+    for (const o of options) {
+      const opt = el('option', { value: o, text: o });
+      opt.selected = o === value;
+      sel.append(opt);
+    }
+    return sel;
+  }
+
+  function numberOf(value: number, min: number, max: number, step: number, prefix: string): { wrap: HTMLElement; get: () => number } {
+    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(step), class: 'narrow' });
+    input.value = String(value);
+    const get = (): number => {
+      const v = Number(input.value);
+      return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : value;
+    };
+    return { wrap: el('label', { class: 'mini' }, prefix, input), get };
+  }
+
+  function withPiece(fn: (r: GenerationResult, p: PatternPiece) => void): () => void {
+    return () => {
+      const p = view.selectedPiece();
+      if (!result || !p) return;
+      fn(result, p);
+      afterEdit();
+    };
+  }
+
+  const editToggle = button('Edit Mode: ON', 'toggle on', () => {
+    const on = !view.editMode;
+    editToggle.textContent = on ? 'Edit Mode: ON' : 'Pan Mode';
+    editToggle.classList.toggle('on', on);
+    view.setEditMode(on);
+    updateHud();
+  });
+  const doUndo = (): void => {
+    if (result && history.undo(result)) afterEdit();
+  };
+  const doRedo = (): void => {
+    if (result && history.redo(result)) afterEdit();
+  };
+
+  const cutShape = selectOf(CUTOUT_SHAPES, CUTOUT_SHAPES[0]!);
+  const cutW = numberOf(6, 1.5, 30, 0.5, 'W:');
+  const cutH = numberOf(9, 1.5, 40, 0.5, 'H:');
+  const cutAng = numberOf(0, -180, 180, 5, '∠');
+  const hwType = selectOf(HARDWARE_TYPES, HARDWARE_TYPES[0]!);
+  const hwW = numberOf(12, 1, 50, 0.5, 'W:');
+  const hwH = numberOf(14, 1, 45, 0.5, 'H:');
+  const hwQty = numberOf(6, 2, 24, 1, 'Qty:');
+  const hwAtt = selectOf(ATTACHMENT_MODES, ATTACHMENT_MODES[0]!);
+
+  const snapBox = checkbox('Snap 0.5 cm', true, (v) => {
+    view.snap = v;
+  });
+  const editBar = el('div', { class: 'bar' },
+    editToggle,
+    snapBox,
+    button('Undo', 'secondary', doUndo),
+    button('Redo', 'secondary', doRedo),
+    button('Reset Piece', 'secondary', withPiece((r, p) => { resetPiece(r, history, p); })),
+    button('Fit View', 'secondary', () => view.fit()),
+  );
+  const cutBar = el('div', { class: 'bar' },
+    'Cutout:', cutShape, cutW.wrap, cutH.wrap, cutAng.wrap,
+    button('+ Add Cutout', 'cutout', withPiece((r, p) => { addCutout(r, history, p, cutShape.value, cutW.get(), cutH.get(), cutAng.get(), 'Bias Binding'); })),
+    button('Clear', 'secondary', withPiece((r, p) => { clearCutouts(r, history, p); })),
+  );
+  const hwBar = el('div', { class: 'bar' },
+    'Hardware:', hwType, hwW.wrap, hwH.wrap, hwQty.wrap, hwAtt,
+    button('+ Add Hardware', 'hardware', withPiece((r, p) => { addHardware(r, history, p, hwType.value, hwW.get(), hwH.get(), 0, Math.round(hwQty.get()), hwAtt.value); })),
+    button('Clear', 'secondary', withPiece((r, p) => { clearHardware(r, history, p); })),
+  );
+
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t && ['INPUT', 'SELECT', 'TEXTAREA'].includes(t.tagName)) return;
+    if (!(e.ctrlKey || e.metaKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
+  });
+
   // ---------------------------------------------------------------------------------------- header
   function button(label: string, cls: string, onClick: () => void): HTMLElement {
     const b = el('button', { class: cls, text: label });
@@ -296,7 +391,7 @@ export function startApp(root: HTMLElement): void {
       measurementsBox,
       el('div', { class: 'col middle' }, tabsBox, formBox),
       el('div', { class: 'col right' },
-        el('div', { class: 'view-wrap' }, hud, view.root as unknown as Node),
+        el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, hud, view.root as unknown as Node),
         outputTabs,
         el('div', { class: 'outputs' }, manifest, tableBox),
       ),

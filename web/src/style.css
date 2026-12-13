@@ -34,3 +34,13 @@ select:disabled, input:disabled { opacity: 0.4; }
 .craft-table { border-collapse: collapse; width: 100%; }
 .craft-table th { background: #1e293b; color: #93c5fd; padding: 4px; border: 1px solid #334155; text-align: left; }
 .craft-table td { padding: 3px 4px; border: 1px solid #334155; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 6px; border-bottom: 1px solid #334155; }
+.bar select { flex: 0 1 auto; max-width: 190px; }
+.narrow { flex: 0 0 auto; width: 58px; }
+.mini { display: inline-flex; align-items: center; gap: 3px; color: #cbd5e1; }
+button.toggle.on { background: #059669; }
+button.cutout { background: #be123c; }
+button.cutout:hover { background: #e11d48; }
+button.hardware { background: #b45309; }
+button.hardware:hover { background: #d97706; }
+.handle { cursor: grab; }
