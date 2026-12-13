@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "clipper2-ts": "^1.1.0"
+    "clipper2-ts": "^3.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
