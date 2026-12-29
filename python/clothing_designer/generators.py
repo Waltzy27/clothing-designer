@@ -1,10 +1,11 @@
-"""generators (split from Clothes_Designer_v8.py)."""
+"""generators (split from the single-file script)."""
 from typing import Any, Dict, List
 
 from shapely.geometry import box as shapely_box
 
 from .accessories import AccessoriesEngine
 from .catalogs import COMPRESSION_LEVELS, FABRIC_PROFILES, WOVEN_OCCASIONS
+from .drapexd import drapexd_physics_cheat_sheet
 from .geometry import build_piece_shapely_polygon, compute_live_seam_deltas, format_hardware_and_cutout_bom, mirror_piece_to_shapely
 from .models import AccessoryMeasurements, BodyMeasurements, GenerationResult, PatternPiece
 from .performance import PerformanceEngine
@@ -18,9 +19,9 @@ def resolve_length_cm(m: BodyMeasurements, length_name: str, is_top: bool = Fals
 
 
 def recompute_result_tables_and_manifest(result: GenerationResult):
-    vp = result.viz_params
-    disc = result.discipline
+    vp, disc = result.viz_params, result.discipline
     bom_txt = format_hardware_and_cutout_bom(result)
+    phys_txt = drapexd_physics_cheat_sheet(result)
 
     if disc == "Crochet" and result.pieces:
         main_panel = result.pieces[0]
@@ -32,7 +33,6 @@ def recompute_result_tables_and_manifest(result: GenerationResult):
         total_rows = max(4, int(round(total_h * rows_per_cm)))
         rows_out, prev_sts, total_stitches = [], None, 0
         step = max(1, total_rows // 24)
-
         for r in range(1, total_rows + 1):
             y_curr = max_y - (r / total_rows) * total_h
             inter = full_poly.intersection(shapely_box(min_x - 10, y_curr - 0.12, max_x + 10, y_curr + 0.12))
@@ -56,16 +56,10 @@ def recompute_result_tables_and_manifest(result: GenerationResult):
                 if r == 1 or r == total_rows or r % step == 0 or (len(segs) > 1 and r % max(1, step // 2) == 0):
                     rows_out.append([str(r), f"{(r / rows_per_cm):.1f}", f"{span_w:.1f}", str(sts), action])
                 prev_sts = sts
-
         yarn_m = (total_stitches * yarn_strands * max(2.0, len(result.pieces) * 0.7) * (hook_mm / 4.0) * 2.6) / 100.0
         result.craft_table_headers = ["Row #", "Height (cm)", "Panel Width (cm)", "Stitch Count", "Shaping / Cutout Action"]
         result.craft_table_rows = rows_out
-        result.seam_map_text = (
-            f"CROCHET GAUGE & YARN PLAN — {result.style_title}\n"
-            f"Stitch Pattern: {vp.get('stitch_pattern', '')} | Yarn Held: {yarn_strands} strand(s) | Tie Strands: {vp.get('tie_strands', 2)}\n"
-            f"Gauge: {sts_10:.1f} sts × {rows_10:.1f} rows per 10 cm | Hook: {hook_mm:.1f} mm\n"
-            f"Estimated Total Yarn: {yarn_m:.0f} m ({yarn_m * 1.0936:.0f} yd)" + bom_txt
-        )
+        result.seam_map_text = f"CROCHET GAUGE & YARN PLAN — {result.style_title}\nGauge: {sts_10:.1f} sts × {rows_10:.1f} rows / 10 cm | Hook: {hook_mm:.1f} mm\nEstimated Total Yarn: {yarn_m:.0f} m ({yarn_m * 1.0936:.0f} yd)" + bom_txt + phys_txt
 
     elif disc == "Macramé" and result.pieces:
         cord_mm, knot_spacing, takeup, fringe_cm = vp.get("cord_mm", 3.0), vp.get("knot_spacing", 1.1), vp.get("takeup", 4.2), vp.get("fringe_cm", 10.0)
@@ -87,32 +81,21 @@ def recompute_result_tables_and_manifest(result: GenerationResult):
         grand_total_m += tie_cords * 1.4
         result.craft_table_headers = ["Section", "Span Width (cm)", "Finished Len (cm)", "Working Cords (Lark's Head)", "Cut Len / Cord (cm)", "Total Cord (m)"]
         result.craft_table_rows = rows_out
-        result.seam_map_text = (
-            f"MACRAMÉ CORD & KNOT ENGINEERING — {result.style_title}\n"
-            f"Cord Diameter: {cord_mm:.1f} mm | Knot: {vp.get('knot_type', '')} (Take-Up: {takeup:.1f}x)\n"
-            f"Total Cord Required (+10% buffer): {grand_total_m * 1.1:.1f} m ({grand_total_m * 1.1 * 1.0936:.1f} yd)" + bom_txt
-        )
+        result.seam_map_text = f"MACRAMÉ CORD & KNOT ENGINEERING — {result.style_title}\nCord: {cord_mm:.1f} mm | Knot: {vp.get('knot_type', '')} (Take-Up: {takeup:.1f}x)\nTotal Cord Required (+10%): {grand_total_m * 1.1:.1f} m ({grand_total_m * 1.1 * 1.0936:.1f} yd)" + bom_txt + phys_txt
 
     else:
-        lines = [
-            f"=== DRAPEXD / CLO3D LIVE SEAM MANIFEST — {result.style_title} ===",
-            f"Total Pieces: {len(result.pieces)} | DXF Export Units: Millimeters (mm)",
-            "",
-            "PIECE ZONES, STRETCH & SEAM LENGTHS:",
-        ]
+        lines = [f"=== DRAPEXD / CLO3D LIVE SEAM MANIFEST — {result.style_title} ===", f"Total Pieces: {len(result.pieces)} | DXF Export Units: Millimeters (mm)", "", "PIECE ZONES, OVERRIDES & SEAM LENGTHS:"]
         for p in result.pieces:
-            craft_tag = f" [{p.craft_override}]" if p.craft_override else ""
+            tags = [t for t in (p.craft_override, p.color_override, p.weave_override) if t and t != "Default (Global)"]
+            tag_str = f" [{' | '.join(tags)}]" if tags else ""
             if p.seam_lengths:
-                for k, v in p.seam_lengths.items():
-                    lines.append(f"  • {p.name}{craft_tag} — {k}: {v:.2f} cm")
-            elif p.notes:
-                lines.append(f"  • {p.name}{craft_tag} — {p.cut_qty} ({p.notes})")
+                for k, v in p.seam_lengths.items(): lines.append(f"  • {p.name}{tag_str} — {k}: {v:.2f} cm")
+            elif p.notes: lines.append(f"  • {p.name}{tag_str} — {p.cut_qty} ({p.notes})")
         deltas = compute_live_seam_deltas(result)
         if deltas:
             lines.append(""); lines.append("MATING SEAM CHECK:")
-            for name, a, b in deltas:
-                lines.append(f"  • {name}: {a:.2f} cm vs {b:.2f} cm (Δ {a - b:+.2f} cm)")
-        result.seam_map_text = "\n".join(lines) + bom_txt
+            for name, a, b in deltas: lines.append(f"  • {name}: {a:.2f} cm vs {b:.2f} cm (Δ {a - b:+.2f} cm)")
+        result.seam_map_text = "\n".join(lines) + bom_txt + phys_txt
 
 
 def generate_woven_knit(m: BodyMeasurements, cfg: dict) -> GenerationResult:
@@ -136,12 +119,10 @@ def generate_woven_knit(m: BodyMeasurements, cfg: dict) -> GenerationResult:
                     len_off = -8.0 if "Crop" in style else 8.0
                     fb = SloperEngine.draft_bodice_front(m, m.full_bust * neg_pct, m.waist * neg_pct, "Scoop", True, 0.0, swim_sa, on_fold=True, length_offset=len_off)
                     bb = SloperEngine.draft_bodice_back(m, m.full_bust * neg_pct, m.waist * neg_pct, "Scoop", True, 0.0, swim_sa, on_fold=True, length_offset=len_off)
-                    fb.name, bb.name = f"{style} Front", f"{style} Back"
-                    pieces.extend([fb, bb])
+                    fb.name, bb.name = f"{style} Front", f"{style} Back"; pieces.extend([fb, bb])
                 else:
                     pieces.append(SloperEngine.draft_bikini_cup(m, style, neg_ease_pct=neg_pct, sa_cm=swim_sa))
-            if has_bottom:
-                pieces.extend(SloperEngine.draft_underwear_bottoms(m, style, coverage, closure, neg_ease_pct=neg_pct, sa_cm=swim_sa))
+            if has_bottom: pieces.extend(SloperEngine.draft_underwear_bottoms(m, style, coverage, closure, neg_ease_pct=neg_pct, sa_cm=swim_sa))
             pieces.extend(SloperEngine.generate_fastening_and_strap_pieces(m, strap, closure, has_top, has_bottom, swim_sa))
         res = GenerationResult(discipline="Woven & Knit", style_title=f"{style} ({cat})", pieces=pieces, seam_map_text="", viz_params={"discipline": "Woven & Knit", "weave": fab["weave"], "category": cat, "strap": strap, "fastening": closure, "closure": closure, "apex_to_apex": m.apex_to_apex, "fringe_cm": 0.0, "tie_strands": 1})
         recompute_result_tables_and_manifest(res)
@@ -172,12 +153,9 @@ def generate_woven_knit(m: BodyMeasurements, cfg: dict) -> GenerationResult:
             pieces.extend([fb, bb]); armscye_circ = fb.seam_lengths.get("Front Armhole", 0.0) + bb.seam_lengths.get("Back Armhole", 0.0)
             if neckline not in ("Strapless / Bandeau", "Cowl (Bias Drape)"):
                 pieces.extend([SloperEngine.make_neck_facing(fb, 4.5, sa_cm), SloperEngine.make_neck_facing(bb, 4.5, sa_cm)])
-        if sleeveless and armscye_circ > 5.0:
-            pieces.append(SloperEngine.make_rect_support_piece("Armhole Bias Binding", armscye_circ + 4.0, 3.8, "Cut 2 on True Bias", 0.0, grain_angle=45.0))
-        if not sleeveless and armscye_circ > 5.0:
-            pieces.extend(SloperEngine.draft_sleeve(m, armscye_circ, sleeve, max(2.0, ease_b * 0.5), sa_cm))
-        if closure == "Button Placket":
-            pieces.append(SloperEngine.make_rect_support_piece("Center Front Button Placket", 6.5, m.front_waist_len + len_off, "Cut 2 (+ Interfacing)", sa_cm))
+        if sleeveless and armscye_circ > 5.0: pieces.append(SloperEngine.make_rect_support_piece("Armhole Bias Binding", armscye_circ + 4.0, 3.8, "Cut 2 on True Bias", 0.0, grain_angle=45.0))
+        if not sleeveless and armscye_circ > 5.0: pieces.extend(SloperEngine.draft_sleeve(m, armscye_circ, sleeve, max(2.0, ease_b * 0.5), sa_cm))
+        if closure == "Button Placket": pieces.append(SloperEngine.make_rect_support_piece("Center Front Button Placket", 6.5, m.front_waist_len + len_off, "Cut 2 (+ Interfacing)", sa_cm))
 
     if has_skirt:
         s_len = resolve_length_cm(m, cfg["length"], is_top=False)
@@ -186,8 +164,7 @@ def generate_woven_knit(m: BodyMeasurements, cfg: dict) -> GenerationResult:
         if skirt_mod == "Godet Flare Inserts (4x)": pieces.append(SloperEngine.draft_godet_insert(s_len, sa_cm))
         pieces.append(SloperEngine.make_rect_support_piece("Waistband", m.waist + ease_w + (4.0 if "Pullover" not in closure else 0.0), 8.0, "Cut 1 (+ Interfacing)", sa_cm))
         if cfg["pockets"]: pieces.append(SloperEngine.make_rect_support_piece("In-Seam Pocket Bag", 16.0, 24.0, "Cut 4 (2 Pairs)", sa_cm))
-    if occ["lined"]:
-        pieces.append(SloperEngine.make_rect_support_piece("Lining Reference Note", 22.0, 10.0, "Cut Main Blocks in Lining", 0.0, notes="Shorten hem by 2.5 cm"))
+    if occ["lined"]: pieces.append(SloperEngine.make_rect_support_piece("Lining Reference Note", 22.0, 10.0, "Cut Main Blocks in Lining", 0.0, notes="Shorten hem by 2.5 cm"))
 
     res = GenerationResult(discipline="Woven & Knit", style_title=f"{style} ({cfg['occasion']})", pieces=pieces, seam_map_text="", viz_params={"discipline": "Woven & Knit", "weave": fab["weave"], "category": cat, "strap": "", "fastening": closure, "closure": closure, "apex_to_apex": m.apex_to_apex, "fringe_cm": 0.0, "tie_strands": 1})
     recompute_result_tables_and_manifest(res)
@@ -268,8 +245,7 @@ def generate_hybrid_garment(m: BodyMeasurements, cfg: dict) -> GenerationResult:
 
     def tag_zone(piece: PatternPiece, craft_name: str):
         piece.craft_override, piece.viz_override = craft_name, make_zone_viz(craft_name)
-        if craft_name in ("Crochet", "Macramé"):
-            piece.sa_cm, piece.cut_outline, piece.cut_qty = 0.0, list(piece.sew_outline), f"{craft_name} Zone Panel"
+        if craft_name in ("Crochet", "Macramé"): piece.sa_cm, piece.cut_outline, piece.cut_qty = 0.0, list(piece.sew_outline), f"{craft_name} Zone Panel"
         piece.name = f"{piece.name} [{craft_name}]"
 
     pieces: List[PatternPiece] = []
@@ -303,7 +279,6 @@ def generate_accessory_garment(m: BodyMeasurements, a: AccessoryMeasurements, cf
     fab = FABRIC_PROFILES[cfg["fabric"]]
     sa_cm = 0.0 if craft in ("Crochet", "Macramé") else cfg["sa_cm"]
     neg_e = fab["neg_pct"] if fab["neg_pct"] < 0 else -0.10
-
     if cat == "Hand & Armwear": pieces = AccessoriesEngine.draft_hand_armwear(m, a, style, neg_ease=neg_e, sa_cm=min(sa_cm, 0.7))
     elif cat == "Legwear & Hosiery": pieces = AccessoriesEngine.draft_legwear(m, a, style, neg_ease=neg_e, sa_cm=min(sa_cm, 0.7))
     elif cat == "Outerwear & Capes": pieces = AccessoriesEngine.draft_outerwear_cape(m, a, style, sa_cm=sa_cm)
@@ -321,23 +296,9 @@ def generate_accessory_garment(m: BodyMeasurements, a: AccessoryMeasurements, cf
 
 
 def generate_performance_garment(m: BodyMeasurements, a: AccessoryMeasurements, cfg: dict) -> GenerationResult:
-    """Phase 5 Router for Pole, Dance, Aerial & Activewear."""
-    cat, style = cfg["category"], cfg["style"]
-    comp_pct = COMPRESSION_LEVELS[cfg["compression"]]
-    fab = FABRIC_PROFILES[cfg["fabric"]]
-    pieces = PerformanceEngine.draft_performance_garment(
-        m, a, cat, style, comp_pct=comp_pct,
-        mesh_yoke=cfg["mesh_yoke"], scrunch_back=cfg["scrunch_back"],
-        pockets=cfg["pockets"], sa_cm=cfg["sa_cm"],
-    )
-    if pieces and not any(p.role for p in pieces):
-        pieces[0].category, pieces[0].role = "Main", "accessory_main"
-
-    res = GenerationResult(
-        discipline="Performance & Activewear",
-        style_title=f"{style} ({cat} | {cfg['compression']})",
-        pieces=pieces, seam_map_text="",
-        viz_params={"discipline": "Woven & Knit", "weave": fab["weave"], "fringe_cm": 0.0, "tie_strands": 1},
-    )
+    cat, style, comp_pct, fab = cfg["category"], cfg["style"], COMPRESSION_LEVELS[cfg["compression"]], FABRIC_PROFILES[cfg["fabric"]]
+    pieces = PerformanceEngine.draft_performance_garment(m, a, cat, style, comp_pct, cfg["mesh_yoke"], cfg["scrunch_back"], cfg["pockets"], cfg["sa_cm"])
+    if pieces and not any(p.role for p in pieces): pieces[0].category, pieces[0].role = "Main", "accessory_main"
+    res = GenerationResult(discipline="Performance & Activewear", style_title=f"{style} ({cat} | {cfg['compression']})", pieces=pieces, seam_map_text="", viz_params={"discipline": "Woven & Knit", "weave": fab["weave"], "fringe_cm": 0.0, "tie_strands": 1})
     recompute_result_tables_and_manifest(res)
     return res

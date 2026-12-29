@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Translate the pure-drafting part of Clothes_Designer_v8.py into TypeScript.
+"""Translate the pure-drafting part of the single-file Python source (v10) into TypeScript.
 
 Usage (from the repo root):
-    python python/tools/py2ts.py Clothes_Designer_v8.py web/src/engine
+    python python/tools/py2ts.py python/source/Clothes_Designer_v10.py web/src/engine
 
 Writes catalogs.ts, sloper.ts, accessories.ts, performance.ts, bom.ts and generators.ts.
 Hand-written files (types, geometry, clip, polygon, crochet, factories, pyrt) are never touched.
@@ -17,9 +17,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import py2ts_core as core  # noqa: E402
 import split_v8  # noqa: E402
 
-ORDER = ['catalogs', 'sloper', 'accessories', 'performance', 'bom', 'generators', 'exporters']
+ORDER = ['catalogs', 'sloper', 'accessories', 'performance', 'bom', 'drapexd', 'generators', 'exporters']
 HAND = {
     'exportShims': ['RL_MM', 'ezdxf', 'rlCanvas'],
+    'drapexdHand': ['notchDartsIntoPerimeter', 'autoMatchedArcNotches', 'unfoldPieceFor3d', 'calculateBoltNesting'],
     'geometry': ['dedupeClosedRing', 'cubicBezier', 'polylineLength', 'makeGrainline', 'linspace', 'computeLiveSeamDeltas', 'generateHardwareGeometry'],
     'polygon': ['offsetPolygon', 'recomputePieceGeometry', 'cutoutPerimeter'],
     'types': ['createPatternPiece', 'frameBust', 'cupDiffCm', 'estimatedCupLabel'],
@@ -32,6 +33,9 @@ def patch_export(n):
     """Exporters write files with ezdxf/reportlab; the TypeScript version returns the document instead."""
     n = copy.deepcopy(n)
     if n.name == 'export_dxf_aama':
+        for s in n.body:
+            if isinstance(s, ast.Assign) and isinstance(s.targets[0], ast.Name) and s.targets[0].id == 'orig_by_id':
+                s.value = ast.parse('py_id_map(export_pairs)', mode='eval').body
         n.body = [s for s in n.body if not (isinstance(s, ast.With) or (isinstance(s, ast.Expr) and isinstance(s.value, ast.Call)
                   and getattr(s.value.func, 'attr', '') == 'saveas'))]
         n.body.append(ast.parse('return doc').body[0])
@@ -74,11 +78,20 @@ def main(src_path, out_dir):
                 if isinstance(n, ast.FunctionDef) and n.name == 'recompute_result_tables_and_manifest':
                     n = copy.deepcopy(n)
                     first_if = [s for s in n.body if isinstance(s, ast.If)][0]
-                    first_if.body = ast.parse('crochet_table(result, bom_txt)').body
+                    first_if.body = ast.parse('crochet_table(result, bom_txt, phys_txt)').body
                 nodes.append(n)
         mods[mod] = nodes
     mods['bom'] = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'format_hardware_and_cutout_bom']
-    mods['exporters'] = [patch_export(n) for n in tree.body if (split_v8.top_name(n) and module_of.get(split_v8.top_name(n)) == 'export')]
+    HAND_PY = {'notch_darts_into_perimeter', 'auto_matched_arc_notches', 'unfold_piece_for_3d', 'calculate_bolt_nesting', 'export_companion_obj_wrapped'}
+    seen = set()
+    exp_nodes = []
+    for n in tree.body:
+        top = split_v8.top_name(n)
+        if top and module_of.get(top) == 'export' and top not in HAND_PY:
+            exp_nodes.append(patch_export(n))
+    mods['exporters'] = exp_nodes
+    mods['drapexd'] = [n for n in tree.body if (split_v8.top_name(n) and (module_of.get(split_v8.top_name(n)) == 'drapexd' or split_v8.top_name(n) == 'solve_catenary_curve')
+                                                 and split_v8.top_name(n) not in HAND_PY)]
 
     emitted = {}
     for mod in ORDER:
@@ -116,7 +129,7 @@ def main(src_path, out_dir):
             if m == mod or nm in exports[mod]: continue
             if re.search(r'(?<![\w.$"\'`])' + re.escape(nm) + r'\b', code):
                 by_mod.setdefault(m, []).append(nm)
-        head = ['// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.',
+        head = ['// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.',
                 '// @ts-nocheck', '/* eslint-disable */']
         head += [f"import {{ {', '.join(sorted(ns))} }} from './{m}';" for m, ns in sorted(by_mod.items())]
         (out / f'{mod}.ts').write_text('\n'.join(head) + '\n\n' + code, encoding='utf-8')

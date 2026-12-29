@@ -1,4 +1,4 @@
-"""models (split from Clothes_Designer_v8.py)."""
+"""models (split from the single-file script)."""
 from typing import Any, Dict, List, Optional, Tuple
 from dataclasses import dataclass, field
 
@@ -27,6 +27,16 @@ class HardwareAnchor:
     angle_deg: float = 0.0
     count: int = 6
     attachment_mode: str = "Loop / Casing Tab (+2.5 cm)"
+
+
+@dataclass
+class CatenaryDrape:
+    x1_cm: float
+    y1_cm: float
+    x2_cm: float
+    y2_cm: float
+    sag_cm: float = 6.0
+    material: str = "Metal Chain"  # Metal Chain, Pearl Swag, Macramé Cord
 
 
 @dataclass
@@ -128,6 +138,11 @@ class PatternPiece:
     is_full_width: bool = False
     craft_override: Optional[str] = None
     viz_override: Optional[Dict[str, Any]] = None
+    # Phase 6: Per-Piece Color/Sheer, Catenary Drapes & Pleats
+    color_override: Optional[str] = None
+    weave_override: Optional[str] = None
+    catenaries: List[CatenaryDrape] = field(default_factory=list)
+    pleat_lines: List[Tuple[Point2D, Point2D, str]] = field(default_factory=list)  # (p0, p1, "M" or "V")
 
     def __post_init__(self):
         if not self.original_sew_outline and self.sew_outline:

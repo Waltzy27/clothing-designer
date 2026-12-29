@@ -1,4 +1,4 @@
-"""sloper (split from Clothes_Designer_v8.py)."""
+"""sloper (split from the single-file script)."""
 import math
 from typing import Dict, List, Tuple
 
@@ -35,7 +35,9 @@ class SloperEngine:
 
         ranges: Dict[str, Tuple[int, int]] = {}
         if neckline != "Strapless / Bandeau":
+            sh_start = len(pts) - 1
             pts.append((sh_x, sh_drop)); arm_start = len(pts) - 1
+            ranges["Front Shoulder"] = (sh_start, arm_start)
             arm_curve = cubic_bezier((sh_x, sh_drop), (sh_x - 0.8, sh_drop + (armhole_d - sh_drop) * 0.55), (m.across_front / 2.0, armhole_d), (q_bust, armhole_d), 16)
             pts.extend(arm_curve[1:]); arm_end = len(pts) - 1
             ranges["Front Armhole"] = (arm_start, arm_end); arm_len = polyline_length(arm_curve)
@@ -83,7 +85,9 @@ class SloperEngine:
             pts.extend([(0.0, neck_d), (q_bust, armhole_d)]); arm_end, arm_len = len(pts) - 1, 0.0
         else:
             pts.extend(cubic_bezier((0.0, neck_d), (neck_w * 0.5, neck_d), (neck_w, neck_d * 0.35), (neck_w, 0.0), 12))
+            sh_start = len(pts) - 1
             pts.append((sh_x, sh_drop)); arm_start = len(pts) - 1
+            ranges["Back Shoulder"] = (sh_start, arm_start)
             arm_curve = cubic_bezier((sh_x, sh_drop), (sh_x - 0.5, sh_drop + (armhole_d - sh_drop) * 0.5), (m.across_back / 2.0, armhole_d), (q_bust, armhole_d), 16)
             pts.extend(arm_curve[1:]); arm_end = len(pts) - 1
             ranges["Back Armhole"] = (arm_start, arm_end); arm_len = polyline_length(arm_curve)

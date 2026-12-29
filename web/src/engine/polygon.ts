@@ -93,10 +93,10 @@ function mirrorShape(s: Shape): Shape {
   return { outer: flip(s.outer), holes: s.holes.map(flip) };
 }
 
-/** Python: mirror_piece_to_shapely. */
+/** Python: mirror_piece_to_shapely. Only full-width pieces are centred; every other piece is unioned with its mirror image. */
 export function mirrorPieceShapes(p: PatternPiece): Shape[] {
   const right = buildPieceShape(p);
-  if (p.isFullWidth || !p.onFold) {
+  if (p.isFullWidth) {
     const b = boundsOf(right.outer);
     const cx = (b.minX + b.maxX) * 0.5;
     const shift = (r: Ring): Ring => r.map(([x, y]) => [x - cx, y] as Point2D);

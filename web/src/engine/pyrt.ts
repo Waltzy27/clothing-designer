@@ -131,3 +131,28 @@ export function pyRadians(x: any): any { return (x * Math.PI) / 180; }
 export function pyDegrees(x: any): any { return (x * 180) / Math.PI; }
 export function pyClear(a: any): any { a.length = 0; }
 export function pyIsAlnum(c: any): any { return /[\p{L}\p{N}]/u.test(c); }
+
+const ID_TABLE = new WeakMap<object, number>();
+let idCounter = 0;
+/** Python id(): a stable unique number per object. */
+export function pyId(o: any): any {
+  if (o === null || typeof o !== 'object') return o;
+  let v = ID_TABLE.get(o);
+  if (v === undefined) {
+    v = ++idCounter;
+    ID_TABLE.set(o, v);
+  }
+  return v;
+}
+export class PyIdMap {
+  private m = new Map<number, any>();
+  constructor(pairs: any) {
+    for (const [k, v] of pairs) this.m.set(pyId(k), v);
+  }
+  get(key: any, dflt: any): any {
+    return this.m.has(key) ? this.m.get(key) : dflt;
+  }
+}
+export function pyIdMap(pairs: any): any {
+  return new PyIdMap(pairs);
+}

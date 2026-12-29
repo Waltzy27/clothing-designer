@@ -1,5 +1,7 @@
 export type Point2D = readonly [number, number];
 export type Notch = readonly [number, number, number, number];
+/** A pleat fold line: start, end, and "M" (mountain) or "V" (valley). */
+export type PleatLine = readonly [Point2D, Point2D, string];
 
 export interface CutoutFeature {
   shape: string;
@@ -20,6 +22,16 @@ export interface HardwareAnchor {
   angleDeg: number;
   count: number;
   attachmentMode: string;
+}
+
+/** A chain, pearl swag or cord hung between two points; the sag follows a catenary curve. */
+export interface CatenaryDrape {
+  x1Cm: number;
+  y1Cm: number;
+  x2Cm: number;
+  y2Cm: number;
+  sagCm: number;
+  material: string;
 }
 
 export interface BodyMeasurements {
@@ -165,6 +177,10 @@ export interface PatternPiece {
   isFullWidth: boolean;
   craftOverride: string | null;
   vizOverride: Record<string, unknown> | null;
+  colorOverride: string | null;
+  weaveOverride: string | null;
+  catenaries: CatenaryDrape[];
+  pleatLines: PleatLine[];
 }
 
 export type PieceInit = Pick<PatternPiece, 'name' | 'category' | 'cutQty' | 'onFold' | 'sewOutline'> &
@@ -196,6 +212,10 @@ export function createPatternPiece(init: PieceInit): PatternPiece {
     isFullWidth: false,
     craftOverride: null,
     vizOverride: null,
+    colorOverride: null,
+    weaveOverride: null,
+    catenaries: [],
+    pleatLines: [],
     ...init,
   };
   if (piece.originalSewOutline.length === 0 && piece.sewOutline.length > 0) {

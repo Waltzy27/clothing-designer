@@ -1,4 +1,4 @@
-"""accessories (split from Clothes_Designer_v8.py)."""
+"""accessories (split from the single-file script)."""
 import math
 from typing import List
 
@@ -191,7 +191,7 @@ class AccessoriesEngine:
         fout = [(hhw, out_len), (fox, cd), (fwo, 0.0)] if is_short else list(cubic_bezier((hhw, out_len), (khw, knee_y), (fox, cd), (fox, cd), 12)) + list(cubic_bezier((fox, cd), (fox, cd * 0.45), (fwo, 0.0), (fwo, 0.0), 10))[1:]
         f_raw = list(fj) + list(fin[1:]) + [(hhw, out_len)] + list(fout[1:]) + [(fwi, 1.0)]
         fmx = min(pt[0] for pt in f_raw); f_pts = [(x - fmx, y) for x, y in f_raw]
-        fp = PatternPiece(name=f"{style} Front Leg", category="Main", cut_qty="Cut 2 (Mirrored)", on_fold=False, is_full_width=True, sew_outline=f_pts, cut_outline=offset_polygon(f_pts, sa_cm), grainline=make_grainline(f_pts, 0.0), seam_lengths={"Front Inseam": polyline_length(fin)}, role="front_pant", sa_cm=sa_cm)
+        fp = PatternPiece(name=f"{style} Front Leg", category="Main", cut_qty="Cut 2 (Mirrored)", on_fold=False, is_full_width=True, sew_outline=f_pts, cut_outline=offset_polygon(f_pts, sa_cm), grainline=make_grainline(f_pts, 0.0), seam_lengths={"Front Inseam": polyline_length(fin)}, seam_index_ranges={"Front Inseam": (len(fj) - 1, len(fj) + len(fin) - 2)}, role="front_pant", sa_cm=sa_cm)
 
         bhs = (q_h + bce) * 0.5 + 0.8; bix, box = -bhs, bhs; bwi, bwo, bry = bix + bce + 2.0, bix + bce + 2.0 + q_w + (0.0 if is_tight else 3.0), -3.2
         bj = cubic_bezier((bwi, bry), (bwi - 1.2, cd * 0.65), (bwi - bce * 0.55, cd + 1.0), (bix, cd + 0.8), 14)
@@ -199,7 +199,7 @@ class AccessoriesEngine:
         bout = [(hhw + 1.0, out_len), (box, cd), (bwo, 0.0)] if is_short else list(cubic_bezier((hhw + 1.0, out_len), (khw + 1.0, knee_y), (box, cd), (box, cd), 12)) + list(cubic_bezier((box, cd), (box, cd * 0.45), (bwo, 0.0), (bwo, 0.0), 10))[1:]
         b_raw = list(bj) + list(bin_[1:]) + [(hhw + 1.0, out_len)] + list(bout[1:]) + [(bwi, bry)]
         bmx = min(pt[0] for pt in b_raw); b_pts = [(x - bmx, y - bry) for x, y in b_raw]
-        bp = PatternPiece(name=f"{style} Back Leg", category="Main", cut_qty="Cut 2 (Mirrored)", on_fold=False, is_full_width=True, sew_outline=b_pts, cut_outline=offset_polygon(b_pts, sa_cm), grainline=make_grainline(b_pts, 0.0), seam_lengths={"Back Inseam": polyline_length(bin_)}, role="back_pant", sa_cm=sa_cm)
+        bp = PatternPiece(name=f"{style} Back Leg", category="Main", cut_qty="Cut 2 (Mirrored)", on_fold=False, is_full_width=True, sew_outline=b_pts, cut_outline=offset_polygon(b_pts, sa_cm), grainline=make_grainline(b_pts, 0.0), seam_lengths={"Back Inseam": polyline_length(bin_)}, seam_index_ranges={"Back Inseam": (len(bj) - 1, len(bj) + len(bin_) - 2)}, role="back_pant", sa_cm=sa_cm)
 
         pieces = [fp, bp]
         if any(k in style for k in ("Jumpsuit", "Romper", "Catsuit")):

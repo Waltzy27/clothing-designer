@@ -1,12 +1,13 @@
-// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
+// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
 // @ts-nocheck
 /* eslint-disable */
+import { solveCatenaryCurve } from './drapexd';
 import { cutoutPerimeter } from './polygon';
 import { pyAdd, pyFmt, pyIn, pyStr, truthy } from './pyrt';
 
 export function formatHardwareAndCutoutBom(result: any): any {
-  let hwLines: any, cutLines: any, p: any, mult: any, hw: any, symMult: any, spec: any, c: any, perim: any, out: any;
-  ;[hwLines, cutLines] = [[], []];
+  let hwLines: any, cutLines: any, catLines: any, p: any, mult: any, hw: any, symMult: any, spec: any, c: any, perim: any, cat: any, _: any, arcLen: any, out: any;
+  ;[hwLines, cutLines, catLines] = [[], [], []];
   for (p of result.pieces) {
     mult = ((pyIn("Cut 2", p.cutQty) || pyIn("2 Cups", p.cutQty)) ? 2 : 1);
     for (hw of p.hardware) {
@@ -31,11 +32,15 @@ export function formatHardwareAndCutoutBom(result: any): any {
       symMult = ((p.onFold && c.cxCm > c.widthCm * 0.45) ? 2 : mult);
       cutLines.push(`  • [${p.name}] ${c.shape} Cutout (${pyFmt(c.widthCm, ".1f")}×${pyFmt(c.heightCm, ".1f")} cm): ${pyStr(symMult)}x | Binding: ${pyFmt(pyAdd(perim, 3), ".1f")} cm`);
     }
+    for (cat of p.catenaries) {
+      ;[_, arcLen] = solveCatenaryCurve([cat.x1Cm, cat.y1Cm], [cat.x2Cm, cat.y2Cm], cat.sagCm);
+      catLines.push(`  • [${p.name}] Catenary ${cat.material} (Sag ${pyFmt(cat.sagCm, ".1f")} cm): Cut Length = ${pyFmt(pyAdd(arcLen, 2), ".1f")} cm (+2 cm clasp allowance)`);
+    }
   }
-  if ((!(truthy(hwLines)) && !(truthy(cutLines)))) {
+  if (!((truthy(hwLines) || truthy(cutLines) || truthy(catLines)))) {
     return "";
   }
-  out = ["", "=== NON-FIBER HARDWARE & CUTOUT BILL OF MATERIALS (BOM) ==="];
+  out = ["", "=== NON-FIBER HARDWARE, CUTOUT & CATENARY BOM ==="];
   if (truthy(hwLines)) {
     out.push("HARDWARE ITEMS:");
     out.push(...hwLines);
@@ -43,6 +48,10 @@ export function formatHardwareAndCutoutBom(result: any): any {
   if (truthy(cutLines)) {
     out.push("CUTOUTS & BINDING STRIPS:");
     out.push(...cutLines);
+  }
+  if (truthy(catLines)) {
+    out.push("CATENARY DRAPED CHAINS / CORDS:");
+    out.push(...catLines);
   }
   return out.join("\n");
 }

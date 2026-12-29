@@ -5,7 +5,7 @@ import { pyFmt, pyGet, pyRound } from './pyrt';
 
 /** Python: the Crochet branch of recompute_result_tables_and_manifest. Mutates `result`. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export function crochetTable(result: any, bomTxt: string): void {
+export function crochetTable(result: any, bomTxt: string, physTxt = ''): void {
   const vp = result.vizParams;
   const mainPanel = result.pieces[0];
   const sts10: number = pyGet(vp, 'sts_per_10', 14.0);
@@ -86,8 +86,8 @@ export function crochetTable(result: any, bomTxt: string): void {
   result.craftTableRows = rowsOut;
   result.seamMapText =
     `CROCHET GAUGE & YARN PLAN — ${result.styleTitle}\n` +
-    `Stitch Pattern: ${pyGet(vp, 'stitch_pattern', '')} | Yarn Held: ${yarnStrands} strand(s) | Tie Strands: ${pyGet(vp, 'tie_strands', 2)}\n` +
-    `Gauge: ${pyFmt(sts10, '.1f')} sts × ${pyFmt(rows10, '.1f')} rows per 10 cm | Hook: ${pyFmt(hookMm, '.1f')} mm\n` +
+    `Gauge: ${pyFmt(sts10, '.1f')} sts × ${pyFmt(rows10, '.1f')} rows / 10 cm | Hook: ${pyFmt(hookMm, '.1f')} mm\n` +
     `Estimated Total Yarn: ${pyFmt(yarnM, '.0f')} m (${pyFmt(yarnM * 1.0936, '.0f')} yd)` +
-    bomTxt;
+    bomTxt +
+    physTxt;
 }

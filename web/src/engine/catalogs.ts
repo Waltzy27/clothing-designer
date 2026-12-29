@@ -1,6 +1,16 @@
-// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
+// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
 // @ts-nocheck
 /* eslint-disable */
+
+export const DART_ROTATION_TARGETS: any = ["French Dart (Diagonal Side-Waist)", "Shoulder Dart", "Center-Front Bust Dart", "Convert to Neckline / Waist Gathers"];
+
+export const TRIM_MODIFIERS: any = ["Add Circular Spiral Flounce", "Add Gathered Ruffle Strip (2.0x)", "Expand Into Knife Pleats (2.2x)", "Expand Into Box Pleats (2.5x)", "Apply Scalloped Hem Edge"];
+
+export const CATENARY_MATERIALS: any = ["Metal Chain", "Pearl Swag", "Macramé Cord"];
+
+export const PIECE_WEAVE_OVERRIDES: any = ["Default (Global)", "Sheer Power Mesh", "Opaque Knit / Spandex", "Crisp Woven", "Rib Knit", "Open Linen", "Twill / Denim"];
+
+export const BOLT_WIDTHS_CM: any = {"45\" Bolt (114 cm)": 114, "54\" Bolt (137 cm)": 137, "60\" Bolt (152 cm)": 152};
 
 export const WOVEN_OCCASIONS: any = {"Casual / Everyday": {"ease_b": 6, "ease_w": 5, "ease_h": 6, "lined": false}, "Beach / Resort / Swim": {"ease_b": 10, "ease_w": 12, "ease_h": 12, "lined": false}, "Activewear / Athleisure": {"ease_b": -10, "ease_w": -8, "ease_h": -10, "lined": false}, "Loungewear / Intimates": {"ease_b": -6, "ease_w": -5, "ease_h": -7, "lined": false}, "Smart / Business Casual": {"ease_b": 5, "ease_w": 3.5, "ease_h": 5, "lined": false}, "Business Formal / Tailored": {"ease_b": 4, "ease_w": 2.5, "ease_h": 4, "lined": true}, "Cocktail / Semi-Formal": {"ease_b": 2, "ease_w": 1.5, "ease_h": 3, "lined": true}, "Evening / Black Tie Gala": {"ease_b": 1.5, "ease_w": 1, "ease_h": 2.5, "lined": true}, "Bridal": {"ease_b": 1, "ease_w": 0.5, "ease_h": 2.5, "lined": true}};
 
@@ -29,3 +39,5 @@ export const GARMENT_CLOSURES: any = ["Center-Back Zip", "Invisible Side Zip", "
 export const BOTTOM_COVERAGES: any = ["Moderate / Bikini", "Full Coverage", "Cheeky / Brazilian", "Thong / G-String", "High-Cut Leg (80s)", "Boyshort"];
 
 export const CROCHET_STITCH_PATTERNS: any = ["Single Crochet (Tight / Opaque)", "Half-Double Crochet (Medium Density)", "Double Crochet (Vertical Post Gaps)", "Open Mesh / Filet (Sheer Windows)"];
+
+export const SEAM_BADGE_MAP: any = {"Front Shoulder": "[1] SHOULDER", "Back Shoulder": "[1] SHOULDER", "Front Side Seam": "[2] SIDE", "Back Side Seam": "[2] SIDE", "Front Skirt Side Seam": "[2B] SKIRT SIDE", "Back Skirt Side Seam": "[2B] SKIRT SIDE", "Front Waist (net)": "[3] WAIST", "Front Skirt Waist": "[3] WAIST", "Back Waist (net)": "[3B] BACK WAIST", "Back Skirt Waist": "[3B] BACK WAIST", "Front Armhole": "[4] ARMHOLE", "Back Armhole": "[4] ARMHOLE", "Sleeve Cap": "[4] CAP", "Princess Seam": "[5] PRINCESS", "Back Princess Seam": "[5B] BACK PRINCESS", "Front Inseam": "[6] INSEAM", "Back Inseam": "[6] INSEAM"};

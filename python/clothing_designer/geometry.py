@@ -1,4 +1,4 @@
-"""geometry (split from Clothes_Designer_v8.py)."""
+"""geometry (split from the single-file script)."""
 import math
 from typing import List, Tuple
 
@@ -77,6 +77,29 @@ def offset_polygon(pts: List[Point2D], allowance_cm: float, on_fold: bool = Fals
         return list(pts)
 
 
+def solve_catenary_curve(p1: Point2D, p2: Point2D, sag_cm: float, n: int = 24) -> Tuple[List[Point2D], float]:
+    """
+    Solves a gravity-hung catenary curve y(u) = chord_y + sag * (1 - (cosh(k*(2u-1)) - 1)/(cosh(k) - 1))
+    passing cleanly through p1 and p2 with exact vertical drop `sag_cm` (+Y is downward in CAD).
+    Returns sampled 2D points and exact arc length in cm.
+    """
+    span = max(0.5, abs(p2[0] - p1[0]))
+    sag = max(0.5, sag_cm)
+    # Approximate catenary stiffness k from sag/span ratio via hyperbolic cosine relation
+    ratio = sag / (span * 0.5)
+    k = max(0.25, min(4.5, math.asinh(ratio * 1.45) * 1.35))
+    denom = max(1e-6, math.cosh(k) - 1.0)
+    pts: List[Point2D] = []
+    for i in range(n):
+        u = i / (n - 1)
+        x = p1[0] + (p2[0] - p1[0]) * u
+        y_chord = p1[1] + (p2[1] - p1[1]) * u
+        # 0 at endpoints (u=0,1), +sag at midpoint (u=0.5)
+        drop = sag * (1.0 - (math.cosh(k * (2.0 * u - 1.0)) - 1.0) / denom)
+        pts.append((float(x), float(y_chord + drop)))
+    return pts, polyline_length(pts)
+
+
 def generate_cutout_polygon(c: CutoutFeature) -> Polygon:
     rx, ry = max(0.6, c.width_cm * 0.5), max(0.6, c.height_cm * 0.5)
     if c.shape == "Diamond":
@@ -150,7 +173,7 @@ def build_piece_shapely_polygon(p: PatternPiece) -> Polygon:
 
 def mirror_piece_to_shapely(p: PatternPiece) -> Polygon:
     poly_r = build_piece_shapely_polygon(p)
-    if p.is_full_width or not p.on_fold:
+    if p.is_full_width:
         cx = (poly_r.bounds[0] + poly_r.bounds[2]) * 0.5
         return affinity.translate(poly_r, xoff=-cx)
     ext_l = [(-x, y) for x, y in (p.effective_sew_outline or p.sew_outline)]
@@ -307,7 +330,7 @@ def compute_live_seam_deltas(result: GenerationResult) -> List[Tuple[str, float,
 
 
 def format_hardware_and_cutout_bom(result: GenerationResult) -> str:
-    hw_lines, cut_lines = [], []
+    hw_lines, cut_lines, cat_lines = [], [], []
     for p in result.pieces:
         mult = 2 if ("Cut 2" in p.cut_qty or "2 Cups" in p.cut_qty) else 1
         for hw in p.hardware:
@@ -323,8 +346,12 @@ def format_hardware_and_cutout_bom(result: GenerationResult) -> str:
             perim = generate_cutout_polygon(c).length
             sym_mult = 2 if (p.on_fold and c.cx_cm > c.width_cm * 0.45) else mult
             cut_lines.append(f"  • [{p.name}] {c.shape} Cutout ({c.width_cm:.1f}×{c.height_cm:.1f} cm): {sym_mult}x | Binding: {perim + 3.0:.1f} cm")
-    if not hw_lines and not cut_lines: return ""
-    out = ["", "=== NON-FIBER HARDWARE & CUTOUT BILL OF MATERIALS (BOM) ==="]
+        for cat in p.catenaries:
+            _, arc_len = solve_catenary_curve((cat.x1_cm, cat.y1_cm), (cat.x2_cm, cat.y2_cm), cat.sag_cm)
+            cat_lines.append(f"  • [{p.name}] Catenary {cat.material} (Sag {cat.sag_cm:.1f} cm): Cut Length = {arc_len + 2.0:.1f} cm (+2 cm clasp allowance)")
+    if not (hw_lines or cut_lines or cat_lines): return ""
+    out = ["", "=== NON-FIBER HARDWARE, CUTOUT & CATENARY BOM ==="]
     if hw_lines: out.append("HARDWARE ITEMS:"); out.extend(hw_lines)
     if cut_lines: out.append("CUTOUTS & BINDING STRIPS:"); out.extend(cut_lines)
+    if cat_lines: out.append("CATENARY DRAPED CHAINS / CORDS:"); out.extend(cat_lines)
     return "\n".join(out)

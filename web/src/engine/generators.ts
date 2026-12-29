@@ -1,10 +1,11 @@
-// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
+// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
 // @ts-nocheck
 /* eslint-disable */
 import { AccessoriesEngine } from './accessories';
 import { formatHardwareAndCutoutBom } from './bom';
 import { COMPRESSION_LEVELS, FABRIC_PROFILES, WOVEN_OCCASIONS } from './catalogs';
 import { crochetTable } from './crochet';
+import { drapexdPhysicsCheatSheet } from './drapexd';
 import { createGenerationResult } from './factories';
 import { computeLiveSeamDeltas } from './geometry';
 import { PerformanceEngine } from './performance';
@@ -20,12 +21,12 @@ export function resolveLengthCm(m: any, lengthName: any, isTop: any = false): an
 
 
 export function recomputeResultTablesAndManifest(result: any): any {
-  let vp: any, disc: any, bomTxt: any, cordMm: any, knotSpacing: any, takeup: any, fringeCm: any, autoCords: any, manualCords: any, tieCords: any, baseSpacingCm: any, rowsOut: any, grandTotalM: any, idxP: any, p: any, ext: any, xs: any, ys: any, spanW: any, finLen: any, numCords: any, cutLenCm: any, secTotalM: any, lines: any, craftTag: any, k: any, v: any, deltas: any, name: any, a: any, b: any;
-  vp = result.vizParams;
-  disc = result.discipline;
+  let vp: any, disc: any, bomTxt: any, physTxt: any, cordMm: any, knotSpacing: any, takeup: any, fringeCm: any, autoCords: any, manualCords: any, tieCords: any, baseSpacingCm: any, rowsOut: any, grandTotalM: any, idxP: any, p: any, ext: any, xs: any, ys: any, spanW: any, finLen: any, numCords: any, cutLenCm: any, secTotalM: any, lines: any, tags: any, tagStr: any, k: any, v: any, deltas: any, name: any, a: any, b: any;
+  ;[vp, disc] = [result.vizParams, result.discipline];
   bomTxt = formatHardwareAndCutoutBom(result);
+  physTxt = drapexdPhysicsCheatSheet(result);
   if ((disc === "Crochet" && truthy(result.pieces))) {
-    crochetTable(result, bomTxt);
+    crochetTable(result, bomTxt, physTxt);
   } else if ((disc === "Macramé" && truthy(result.pieces))) {
     ;[cordMm, knotSpacing, takeup, fringeCm] = [pyGet(vp, "cord_mm", 3), pyGet(vp, "knot_spacing", 1.1), pyGet(vp, "takeup", 4.2), pyGet(vp, "fringe_cm", 10)];
     ;[autoCords, manualCords, tieCords] = [pyGet(vp, "auto_cords", true), pyGet(vp, "manual_cords", 24), pyGet(vp, "tie_strands", 4)];
@@ -53,19 +54,20 @@ export function recomputeResultTablesAndManifest(result: any): any {
     grandTotalM = pyAdd(grandTotalM, tieCords * 1.4);
     result.craftTableHeaders = ["Section", "Span Width (cm)", "Finished Len (cm)", "Working Cords (Lark's Head)", "Cut Len / Cord (cm)", "Total Cord (m)"];
     result.craftTableRows = rowsOut;
-    result.seamMapText = (`MACRAMÉ CORD & KNOT ENGINEERING — ${result.styleTitle}
-Cord Diameter: ${pyFmt(cordMm, ".1f")} mm | Knot: ${pyStr(pyGet(vp, "knot_type", ""))} (Take-Up: ${pyFmt(takeup, ".1f")}x)
-Total Cord Required (+10% buffer): ${pyFmt(grandTotalM * 1.1, ".1f")} m (${pyFmt((grandTotalM * 1.1) * 1.0936, ".1f")} yd)`) + bomTxt;
+    result.seamMapText = ((`MACRAMÉ CORD & KNOT ENGINEERING — ${result.styleTitle}
+Cord: ${pyFmt(cordMm, ".1f")} mm | Knot: ${pyStr(pyGet(vp, "knot_type", ""))} (Take-Up: ${pyFmt(takeup, ".1f")}x)
+Total Cord Required (+10%): ${pyFmt(grandTotalM * 1.1, ".1f")} m (${pyFmt((grandTotalM * 1.1) * 1.0936, ".1f")} yd)`) + bomTxt) + physTxt;
   } else {
-    lines = [`=== DRAPEXD / CLO3D LIVE SEAM MANIFEST — ${result.styleTitle} ===`, `Total Pieces: ${pyStr(result.pieces.length)} | DXF Export Units: Millimeters (mm)`, "", "PIECE ZONES, STRETCH & SEAM LENGTHS:"];
+    lines = [`=== DRAPEXD / CLO3D LIVE SEAM MANIFEST — ${result.styleTitle} ===`, `Total Pieces: ${pyStr(result.pieces.length)} | DXF Export Units: Millimeters (mm)`, "", "PIECE ZONES, OVERRIDES & SEAM LENGTHS:"];
     for (p of result.pieces) {
-      craftTag = (truthy(p.craftOverride) ? ` [${pyStr(p.craftOverride)}]` : "");
+      tags = (() => { const _r: any[] = []; for (const t of [p.craftOverride, p.colorOverride, p.weaveOverride]) { if ((truthy(t) && t !== "Default (Global)")) { _r.push(t); } } return _r; })();
+      tagStr = (truthy(tags) ? ` [${tags.join(" | ")}]` : "");
       if (truthy(p.seamLengths)) {
         for ([k, v] of Object.entries(p.seamLengths)) {
-          lines.push(`  • ${p.name}${craftTag} — ${pyStr(k)}: ${pyFmt(v, ".2f")} cm`);
+          lines.push(`  • ${p.name}${tagStr} — ${pyStr(k)}: ${pyFmt(v, ".2f")} cm`);
         }
       } else if (p.notes) {
-        lines.push(`  • ${p.name}${craftTag} — ${p.cutQty} (${p.notes})`);
+        lines.push(`  • ${p.name}${tagStr} — ${p.cutQty} (${p.notes})`);
       }
     }
     deltas = computeLiveSeamDeltas(result.pieces);
@@ -76,7 +78,7 @@ Total Cord Required (+10% buffer): ${pyFmt(grandTotalM * 1.1, ".1f")} m (${pyFmt
         lines.push(`  • ${pyStr(name)}: ${pyFmt(a, ".2f")} cm vs ${pyFmt(b, ".2f")} cm (Δ ${pyFmt(a - b, "+.2f")} cm)`);
       }
     }
-    result.seamMapText = (lines.join("\n")) + bomTxt;
+    result.seamMapText = ((lines.join("\n")) + bomTxt) + physTxt;
   }
 }
 
@@ -363,9 +365,7 @@ export function generateAccessoryGarment(m: any, a: any, cfg: any): any {
 
 export function generatePerformanceGarment(m: any, a: any, cfg: any): any {
   let cat: any, style: any, compPct: any, fab: any, pieces: any, res: any;
-  ;[cat, style] = [cfg["category"], cfg["style"]];
-  compPct = COMPRESSION_LEVELS[cfg["compression"]];
-  fab = FABRIC_PROFILES[cfg["fabric"]];
+  ;[cat, style, compPct, fab] = [cfg["category"], cfg["style"], COMPRESSION_LEVELS[cfg["compression"]], FABRIC_PROFILES[cfg["fabric"]]];
   pieces = PerformanceEngine.draftPerformanceGarment(m, a, cat, style, compPct, cfg["mesh_yoke"], cfg["scrunch_back"], cfg["pockets"], cfg["sa_cm"]);
   if ((truthy(pieces) && !(truthy(pyAny((() => { const _r: any[] = []; for (const p of pieces) { _r.push(p.role); } return _r; })()))))) {
     ;[(pieces[0]).category, (pieces[0]).role] = ["Main", "accessory_main"];

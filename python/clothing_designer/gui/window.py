@@ -1,17 +1,21 @@
-"""gui.window (split from Clothes_Designer_v8.py)."""
+"""gui.window (split from the single-file script)."""
 from typing import Any, Dict, Optional
+from dataclasses import asdict
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QKeySequence, QShortcut
 from PyQt6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox, QPushButton, QScrollArea, QSpinBox, QSplitter, QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget
+import json
 
-from ..catalogs import ACCESSORY_STYLES, BOTTOM_COVERAGES, COMPRESSION_LEVELS, CROCHET_STITCH_PATTERNS, CROCHET_STYLES, FABRIC_PROFILES, GARMENT_CLOSURES, HYBRID_GARMENT_BASES, MACRAME_STYLES, PERFORMANCE_STYLES, STRAP_OPTIONS, SWIM_INTIMATE_FASTENINGS, WOVEN_OCCASIONS, WOVEN_STYLES
-from ..export import export_dxf_aama, export_pdf_a0, export_pdf_tiled
+from ..catalogs import ACCESSORY_STYLES, BOLT_WIDTHS_CM, BOTTOM_COVERAGES, CATENARY_MATERIALS, COMPRESSION_LEVELS, CROCHET_STITCH_PATTERNS, CROCHET_STYLES, DART_ROTATION_TARGETS, FABRIC_PROFILES, GARMENT_CLOSURES, HYBRID_GARMENT_BASES, MACRAME_STYLES, PERFORMANCE_STYLES, PIECE_WEAVE_OVERRIDES, STRAP_OPTIONS, SWIM_INTIMATE_FASTENINGS, TRIM_MODIFIERS, WOVEN_OCCASIONS, WOVEN_STYLES
+from ..drapexd import calculate_bolt_nesting
+from ..export import export_companion_obj_wrapped, export_dxf_aama, export_pdf_a0, export_pdf_tiled
 from ..generators import generate_accessory_garment, generate_crochet, generate_hybrid_garment, generate_macrame, generate_performance_garment, generate_woven_knit
 from ..geometry import ADVANCED_SLEEVES, ATTACHMENT_MODES, CUTOUT_SHAPES, HARDWARE_TYPES, PRINCESS_MODES, SKIRT_MODIFIERS
 from ..gui.canvas import AssembledVisualizerView, PatternCanvasView
 from ..gui.render import FIBER_COLORS
-from ..models import AccessoryMeasurements, BodyMeasurements, GenerationResult
+from ..models import AccessoryMeasurements, BodyMeasurements, GenerationResult, PatternPiece
+from ..project import load_project_json, save_project_json
 
 
 SIZE_PRESETS_CM = {
@@ -27,7 +31,7 @@ class GarmentCADWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Women's Parametric Garment, Accessories, Pole/Dance/Aerial, Crochet & Macramé CAD Studio")
-        self.resize(1600, 960)
+        self.resize(1640, 980)
         self.current_result: Optional[GenerationResult] = None
         self._apply_dark_theme()
         self._build_ui()
@@ -40,14 +44,18 @@ class GarmentCADWindow(QMainWindow):
             QGroupBox { border: 1px solid #334155; border-radius: 6px; margin-top: 8px; padding-top: 8px; font-weight: bold; color: #93c5fd; }
             QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
             QDoubleSpinBox, QSpinBox, QComboBox { background-color: #0f172a; border: 1px solid #475569; border-radius: 4px; padding: 3px; color: #f8fafc; }
-            QPushButton { background-color: #2563eb; border: none; border-radius: 5px; padding: 6px 10px; font-weight: bold; color: white; }
+            QPushButton { background-color: #2563eb; border: none; border-radius: 5px; padding: 5px 8px; font-weight: bold; color: white; }
             QPushButton:hover { background-color: #3b82f6; }
+            QPushButton#primary3d { background-color: #059669; }
+            QPushButton#primary3d:hover { background-color: #10b981; }
             QPushButton#secondary { background-color: #334155; }
             QPushButton#secondary:hover { background-color: #475569; }
             QPushButton#cutout { background-color: #be123c; }
             QPushButton#cutout:hover { background-color: #e11d48; }
             QPushButton#hardware { background-color: #b45309; }
             QPushButton#hardware:hover { background-color: #d97706; }
+            QPushButton#accent { background-color: #7c3aed; }
+            QPushButton#accent:hover { background-color: #8b5cf6; }
             QPushButton#toggle:checked { background-color: #059669; }
             QTabWidget::pane { border: 1px solid #334155; border-radius: 4px; }
             QTabBar::tab { background: #0f172a; padding: 6px 8px; border: 1px solid #334155; border-bottom: none; border-top-left-radius: 4px; border-top-right-radius: 4px; }
@@ -59,20 +67,29 @@ class GarmentCADWindow(QMainWindow):
     def _bind_shortcuts(self):
         QShortcut(QKeySequence.StandardKey.Undo, self).activated.connect(self.canvas.undo)
         QShortcut(QKeySequence.StandardKey.Redo, self).activated.connect(self.canvas.redo)
+        QShortcut(QKeySequence.StandardKey.Save, self).activated.connect(self.save_project)
+        QShortcut(QKeySequence.StandardKey.Open, self).activated.connect(self.load_project)
 
     def _build_ui(self):
         central = QWidget(); self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
 
         top_bar = QHBoxLayout()
-        btn_gen = QPushButton("Generate / Reset Pattern"); btn_gen.clicked.connect(self.generate_current_tab)
-        btn_dxf_net = QPushButton("Export DXF (DrapeXD Net / 0 SA)"); btn_dxf_net.clicked.connect(lambda: self.export_dxf(net=True))
-        btn_dxf_cut = QPushButton("Export DXF (Cut / With SA)"); btn_dxf_cut.setObjectName("secondary"); btn_dxf_cut.clicked.connect(lambda: self.export_dxf(net=False))
-        btn_pdf_a0 = QPushButton("Print A0 Plotter PDF (1:1)"); btn_pdf_a0.setObjectName("secondary"); btn_pdf_a0.clicked.connect(self.export_a0)
-        btn_pdf_tile = QPushButton("Print Tiled Letter/A4 PDF (1:1)"); btn_pdf_tile.setObjectName("secondary"); btn_pdf_tile.clicked.connect(self.export_tiled)
-        self.chk_show_sa = QCheckBox("Show Seam Allowance"); self.chk_show_sa.setChecked(True); self.chk_show_sa.stateChanged.connect(self._refresh_views)
-        self.chk_show_support = QCheckBox("Show Support Pieces"); self.chk_show_support.setChecked(True); self.chk_show_support.stateChanged.connect(self._refresh_views)
-        for w in (btn_gen, btn_dxf_net, btn_dxf_cut, btn_pdf_a0, btn_pdf_tile, self.chk_show_sa, self.chk_show_support): top_bar.addWidget(w)
+        btn_gen = QPushButton("Generate / Reset"); btn_gen.clicked.connect(self.generate_current_tab)
+        btn_save = QPushButton("Save Project"); btn_save.setObjectName("secondary"); btn_save.clicked.connect(self.save_project)
+        btn_load = QPushButton("Load Project"); btn_load.setObjectName("secondary"); btn_load.clicked.connect(self.load_project)
+        btn_dxf_3d = QPushButton("Export DXF (DrapeXD 3D-Ready)"); btn_dxf_3d.setObjectName("primary3d")
+        btn_dxf_3d.clicked.connect(self.export_dxf_drapexd_3d)
+        self.chk_v_darts = QCheckBox("V-Cut Darts"); self.chk_v_darts.setChecked(True)
+        self.chk_v_darts.setToolTip("Notch darts directly out of perimeter for 2-click DrapeXD dart sewing")
+        btn_obj_3d = QPushButton("Export 3D OBJ (Exp.)"); btn_obj_3d.setObjectName("accent"); btn_obj_3d.clicked.connect(self.export_obj_companion)
+        btn_dxf_cut = QPushButton("DXF (Cut/SA)"); btn_dxf_cut.setObjectName("secondary"); btn_dxf_cut.clicked.connect(self.export_dxf_production)
+        btn_pdf_a0 = QPushButton("A0 PDF"); btn_pdf_a0.setObjectName("secondary"); btn_pdf_a0.clicked.connect(self.export_a0)
+        btn_pdf_tile = QPushButton("Tiled PDF"); btn_pdf_tile.setObjectName("secondary"); btn_pdf_tile.clicked.connect(self.export_tiled)
+        self.chk_show_sa = QCheckBox("SA"); self.chk_show_sa.setChecked(True); self.chk_show_sa.stateChanged.connect(self._refresh_views)
+        self.chk_show_support = QCheckBox("Support"); self.chk_show_support.setChecked(True); self.chk_show_support.stateChanged.connect(self._refresh_views)
+        for w in (btn_gen, btn_save, btn_load, btn_dxf_3d, self.chk_v_darts, btn_obj_3d, btn_dxf_cut, btn_pdf_a0, btn_pdf_tile, self.chk_show_sa, self.chk_show_support):
+            top_bar.addWidget(w)
         top_bar.addStretch(); root_layout.addLayout(top_bar)
 
         splitter = QSplitter(Qt.Orientation.Horizontal); root_layout.addWidget(splitter, 1)
@@ -90,66 +107,119 @@ class GarmentCADWindow(QMainWindow):
 
         right_split = QSplitter(Qt.Orientation.Vertical)
         self.view_tabs = QTabWidget()
-        self.view_tabs.addTab(self._build_cad_editor_tab(), "1. 2D Pattern Pieces (Interactive CAD + Cutouts/Hardware)")
-        self.view_tabs.addTab(self._build_visualizer_tab(), "2. Assembled Garment Visualizer (Density & Opacity)")
+        self.view_tabs.addTab(self._build_cad_editor_tab(), "1. 2D Pattern Pieces (Interactive CAD + Customizer)")
+        self.view_tabs.addTab(self._build_visualizer_tab(), "2. Assembled Garment Visualizer (Croquis + Density)")
         right_split.addWidget(self.view_tabs)
 
         self.out_tabs = QTabWidget()
         self.txt_manifest = QTextEdit(); self.txt_manifest.setReadOnly(True)
         self.tbl_craft = QTableWidget()
-        self.out_tabs.addTab(self.txt_manifest, "Seam, Elastic & Hardware BOM Manifest")
+        self.txt_nesting = QTextEdit(); self.txt_nesting.setReadOnly(True)
+        self.out_tabs.addTab(self.txt_manifest, "Seam, Physics & Hardware BOM")
         self.out_tabs.addTab(self.tbl_craft, "Pieces / Crochet / Macramé Table")
+        self.out_tabs.addTab(self.txt_nesting, "Fabric Bolt Nesting & Yardage")
         right_split.addWidget(self.out_tabs); right_split.setSizes([640, 220])
-        splitter.addWidget(right_split); splitter.setSizes([280, 405, 915])
+        splitter.addWidget(right_split); splitter.setSizes([275, 395, 970])
 
     def _build_cad_editor_tab(self) -> QWidget:
         w = QWidget(); lay = QVBoxLayout(w); lay.setContentsMargins(4, 4, 4, 4); lay.setSpacing(4)
+
+        # Row 1: Node Edit + Per-Piece Color/Sheer Overrides
         bar = QHBoxLayout()
-        self.btn_edit_mode = QPushButton("Edit Mode: ON"); self.btn_edit_mode.setObjectName("toggle"); self.btn_edit_mode.setCheckable(True); self.btn_edit_mode.setChecked(True)
+        self.btn_edit_mode = QPushButton("Edit: ON"); self.btn_edit_mode.setObjectName("toggle"); self.btn_edit_mode.setCheckable(True); self.btn_edit_mode.setChecked(True)
         self.btn_edit_mode.toggled.connect(self._toggle_edit_mode)
-        self.chk_snap = QCheckBox("Snap 0.5 cm"); self.chk_snap.setChecked(True); self.chk_snap.stateChanged.connect(lambda: self.canvas.set_snap_grid(self.chk_snap.isChecked()))
+        self.chk_snap = QCheckBox("Snap 0.5cm"); self.chk_snap.setChecked(True); self.chk_snap.stateChanged.connect(lambda: self.canvas.set_snap_grid(self.chk_snap.isChecked()))
         btn_undo, btn_redo, btn_reset = QPushButton("Undo"), QPushButton("Redo"), QPushButton("Reset Piece")
         for b in (btn_undo, btn_redo, btn_reset): b.setObjectName("secondary")
+
+        self.cmb_piece_color = QComboBox(); self.cmb_piece_color.addItems(["Default (Global)"] + list(FIBER_COLORS.keys()))
+        self.cmb_piece_weave = QComboBox(); self.cmb_piece_weave.addItems(PIECE_WEAVE_OVERRIDES)
+
         self.canvas = PatternCanvasView()
         btn_undo.clicked.connect(self.canvas.undo); btn_redo.clicked.connect(self.canvas.redo); btn_reset.clicked.connect(self.canvas.reset_selected_piece)
-        self.canvas.pattern_edited.connect(self._on_canvas_pattern_edited); self.canvas.hud_updated.connect(self._on_hud_update); self.canvas.set_edit_mode(True)
-        for item in (self.btn_edit_mode, self.chk_snap, btn_undo, btn_redo, btn_reset): bar.addWidget(item)
+        self.cmb_piece_color.currentTextChanged.connect(self.canvas.set_piece_color_override)
+        self.cmb_piece_weave.currentTextChanged.connect(self.canvas.set_piece_weave_override)
+        self.canvas.pattern_edited.connect(self._on_canvas_pattern_edited)
+        self.canvas.piece_selected.connect(self._sync_piece_override_controls)
+        self.canvas.hud_updated.connect(self._on_hud_update); self.canvas.set_edit_mode(True)
+
+        for item in (self.btn_edit_mode, self.chk_snap, btn_undo, btn_redo, btn_reset, QLabel("Piece Color:"), self.cmb_piece_color, QLabel("Weave:"), self.cmb_piece_weave):
+            bar.addWidget(item)
         bar.addStretch(); lay.addLayout(bar)
 
+        # Row 2: Cutouts + Catenary Chain/Cord Draping
         studio_bar = QHBoxLayout(); studio_bar.addWidget(QLabel("Cutout:"))
         self.cmb_cut_shape = QComboBox(); self.cmb_cut_shape.addItems(CUTOUT_SHAPES)
         self.sp_cut_w, self.sp_cut_h, self.sp_cut_ang = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
-        self.sp_cut_w.setRange(1.5, 30.0); self.sp_cut_w.setValue(6.0); self.sp_cut_w.setPrefix("W:"); self.sp_cut_w.setSuffix("cm")
-        self.sp_cut_h.setRange(1.5, 40.0); self.sp_cut_h.setValue(9.0); self.sp_cut_h.setPrefix("H:"); self.sp_cut_h.setSuffix("cm")
+        self.sp_cut_w.setRange(1.5, 30.0); self.sp_cut_w.setValue(6.0); self.sp_cut_w.setPrefix("W:")
+        self.sp_cut_h.setRange(1.5, 40.0); self.sp_cut_h.setValue(9.0); self.sp_cut_h.setPrefix("H:")
         self.sp_cut_ang.setRange(-180, 180); self.sp_cut_ang.setSuffix("°")
-        btn_add_cut, btn_clr_cut = QPushButton("+ Add Cutout"), QPushButton("Clear")
+        btn_add_cut, btn_clr_cut = QPushButton("+ Cutout"), QPushButton("Clr")
         btn_add_cut.setObjectName("cutout"); btn_clr_cut.setObjectName("secondary")
         btn_add_cut.clicked.connect(lambda: self.canvas.add_cutout_to_selected(self.cmb_cut_shape.currentText(), self.sp_cut_w.value(), self.sp_cut_h.value(), self.sp_cut_ang.value(), "Bias Binding"))
         btn_clr_cut.clicked.connect(self.canvas.clear_cutouts_on_selected)
-        for item in (self.cmb_cut_shape, self.sp_cut_w, self.sp_cut_h, self.sp_cut_ang, btn_add_cut, btn_clr_cut): studio_bar.addWidget(item)
+
+        self.cmb_cat_mat = QComboBox(); self.cmb_cat_mat.addItems(CATENARY_MATERIALS)
+        self.sp_cat_sag = QDoubleSpinBox(); self.sp_cat_sag.setRange(1.0, 35.0); self.sp_cat_sag.setValue(7.0); self.sp_cat_sag.setPrefix("Sag:"); self.sp_cat_sag.setSuffix("cm")
+        btn_add_cat, btn_clr_cat = QPushButton("+ Catenary"), QPushButton("Clr")
+        btn_add_cat.setObjectName("accent"); btn_clr_cat.setObjectName("secondary")
+        btn_add_cat.clicked.connect(lambda: self.canvas.add_catenary_to_selected(self.sp_cat_sag.value(), self.cmb_cat_mat.currentText()))
+        btn_clr_cat.clicked.connect(self.canvas.clear_catenaries_on_selected)
+
+        for item in (self.cmb_cut_shape, self.sp_cut_w, self.sp_cut_h, self.sp_cut_ang, btn_add_cut, btn_clr_cut, QLabel("| Drape:"), self.cmb_cat_mat, self.sp_cat_sag, btn_add_cat, btn_clr_cat):
+            studio_bar.addWidget(item)
         studio_bar.addStretch(); lay.addLayout(studio_bar)
 
+        # Row 3: Non-Fiber Hardware
         hw_bar = QHBoxLayout(); hw_bar.addWidget(QLabel("Hardware:"))
         self.cmb_hw_type = QComboBox(); self.cmb_hw_type.addItems(HARDWARE_TYPES)
         self.sp_hw_w, self.sp_hw_h, self.sp_hw_cnt = QDoubleSpinBox(), QDoubleSpinBox(), QSpinBox()
-        self.sp_hw_w.setRange(1.0, 50.0); self.sp_hw_w.setValue(12.0); self.sp_hw_w.setPrefix("W:"); self.sp_hw_w.setSuffix("cm")
-        self.sp_hw_h.setRange(1.0, 45.0); self.sp_hw_h.setValue(14.0); self.sp_hw_h.setPrefix("H:"); self.sp_hw_h.setSuffix("cm")
+        self.sp_hw_w.setRange(1.0, 50.0); self.sp_hw_w.setValue(12.0); self.sp_hw_w.setPrefix("W:")
+        self.sp_hw_h.setRange(1.0, 45.0); self.sp_hw_h.setValue(14.0); self.sp_hw_h.setPrefix("H:")
         self.sp_hw_cnt.setRange(2, 24); self.sp_hw_cnt.setValue(6); self.sp_hw_cnt.setPrefix("Qty:")
         self.cmb_hw_att = QComboBox(); self.cmb_hw_att.addItems(ATTACHMENT_MODES)
-        btn_add_hw, btn_clr_hw = QPushButton("+ Add Hardware"), QPushButton("Clear")
+        btn_add_hw, btn_clr_hw = QPushButton("+ Hardware"), QPushButton("Clr")
         btn_add_hw.setObjectName("hardware"); btn_clr_hw.setObjectName("secondary")
         btn_add_hw.clicked.connect(lambda: self.canvas.add_hardware_to_selected(self.cmb_hw_type.currentText(), self.sp_hw_w.value(), self.sp_hw_h.value(), 0.0, self.sp_hw_cnt.value(), self.cmb_hw_att.currentText()))
         btn_clr_hw.clicked.connect(self.canvas.clear_hardware_on_selected)
         for item in (self.cmb_hw_type, self.sp_hw_w, self.sp_hw_h, self.sp_hw_cnt, self.cmb_hw_att, btn_add_hw, btn_clr_hw): hw_bar.addWidget(item)
         hw_bar.addStretch(); lay.addLayout(hw_bar)
 
+        # Row 4: Dart Rotation + Edge/Trim/Pleat Modifiers + Bolt Yardage
+        mod_bar = QHBoxLayout()
+        self.cmb_dart_rot = QComboBox(); self.cmb_dart_rot.addItems(DART_ROTATION_TARGETS)
+        btn_rot_dart = QPushButton("Rotate Dart"); btn_rot_dart.setObjectName("secondary")
+        btn_rot_dart.clicked.connect(lambda: self.canvas.rotate_dart_on_selected(self.cmb_dart_rot.currentText()))
+
+        self.cmb_trim_mod = QComboBox(); self.cmb_trim_mod.addItems(TRIM_MODIFIERS)
+        btn_apply_trim = QPushButton("Apply Trim / Pleats"); btn_apply_trim.setObjectName("accent")
+        btn_apply_trim.clicked.connect(lambda: self.canvas.apply_trim_to_selected(self.cmb_trim_mod.currentText()))
+
+        self.cmb_bolt_w = QComboBox(); self.cmb_bolt_w.addItems(list(BOLT_WIDTHS_CM.keys())); self.cmb_bolt_w.setCurrentIndex(2)
+        self.cmb_bolt_w.currentIndexChanged.connect(self._refresh_nesting_report)
+        btn_calc_yard = QPushButton("Yardage Report"); btn_calc_yard.setObjectName("secondary")
+        btn_calc_yard.clicked.connect(lambda: (self._refresh_nesting_report(), self.out_tabs.setCurrentIndex(2)))
+
+        for item in (QLabel("Dart:"), self.cmb_dart_rot, btn_rot_dart, QLabel("| Trim:"), self.cmb_trim_mod, btn_apply_trim, QLabel("| Bolt:"), self.cmb_bolt_w, btn_calc_yard):
+            mod_bar.addWidget(item)
+        mod_bar.addStretch(); lay.addLayout(mod_bar)
+
         self.lbl_hud = QLabel("Click any piece to select • Drag Blue=Node, Gold=Fold/Hardware, Red=Cutout")
         self.lbl_hud.setStyleSheet("background-color: #0f172a; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; color: #80ed99; font-weight: bold;")
         lay.addWidget(self.lbl_hud); lay.addWidget(self.canvas, 1)
         return w
 
+    def _sync_piece_override_controls(self, piece: Optional[PatternPiece]):
+        if not piece: return
+        self.cmb_piece_color.blockSignals(True)
+        self.cmb_piece_color.setCurrentText(piece.color_override or "Default (Global)")
+        self.cmb_piece_color.blockSignals(False)
+        self.cmb_piece_weave.blockSignals(True)
+        self.cmb_piece_weave.setCurrentText(piece.weave_override or "Default (Global)")
+        self.cmb_piece_weave.blockSignals(False)
+
     def _toggle_edit_mode(self, checked: bool):
-        self.btn_edit_mode.setText("Edit Mode: ON" if checked else "Pan Mode"); self.canvas.set_edit_mode(checked)
+        self.btn_edit_mode.setText("Edit: ON" if checked else "Pan Mode"); self.canvas.set_edit_mode(checked)
 
     def _on_hud_update(self, text: str, has_warning: bool):
         self.lbl_hud.setStyleSheet(f"background-color: #0f172a; border: 1px solid #334155; border-radius: 4px; padding: 4px 8px; color: {'#fbbf24' if has_warning else '#80ed99'}; font-weight: bold;")
@@ -163,10 +233,12 @@ class GarmentCADWindow(QMainWindow):
         bar = QHBoxLayout(); bar.addWidget(QLabel("Backdrop:"))
         self.cmb_backdrop = QComboBox(); self.cmb_backdrop.addItems(["Transparency Checkerboard", "Contrast Backing (Warm Tan)", "High-Contrast Dark Studio", "Light Studio"])
         self.cmb_backdrop.currentIndexChanged.connect(self._refresh_visualizer_only); bar.addWidget(self.cmb_backdrop)
-        bar.addWidget(QLabel("Fiber / Fabric Color:"))
+        bar.addWidget(QLabel("Global Color:"))
         self.cmb_color = QComboBox(); self.cmb_color.addItems(list(FIBER_COLORS.keys()))
         self.cmb_color.currentIndexChanged.connect(self._refresh_visualizer_only); bar.addWidget(self.cmb_color)
-        self.lbl_coverage = QLabel("Fiber Coverage: --%"); self.lbl_coverage.setStyleSheet("color: #80ed99; font-weight: bold; padding-left: 12px;")
+        self.chk_croquis = QCheckBox("Show Parametric Body Croquis"); self.chk_croquis.setChecked(True)
+        self.chk_croquis.stateChanged.connect(self._refresh_visualizer_only); bar.addWidget(self.chk_croquis)
+        self.lbl_coverage = QLabel("Fiber Coverage: --%"); self.lbl_coverage.setStyleSheet("color: #80ed99; font-weight: bold; padding-left: 10px;")
         bar.addWidget(self.lbl_coverage); bar.addStretch(); lay.addLayout(bar)
         self.visualizer = AssembledVisualizerView(); lay.addWidget(self.visualizer, 1)
         return w
@@ -174,12 +246,16 @@ class GarmentCADWindow(QMainWindow):
     def _build_measurements_panel(self) -> QWidget:
         scroll = QScrollArea(); scroll.setWidgetResizable(True)
         container = QWidget(); lay = QVBoxLayout(container)
-        grp_preset = QGroupBox("Body Size & Fit Engine"); pf = QFormLayout(grp_preset)
+        grp_preset = QGroupBox("Body Size & Saved Profiles"); pf = QFormLayout(grp_preset)
         self.cmb_units = QComboBox(); self.cmb_units.addItems(["Centimeters (cm)", "Inches (in)"]); self.cmb_units.currentIndexChanged.connect(self._on_unit_change); self._last_unit_cm = True
         self.cmb_size = QComboBox(); self.cmb_size.addItems(list(SIZE_PRESETS_CM.keys())); self.cmb_size.setCurrentText("US 6 (S/M)"); self.cmb_size.currentTextChanged.connect(self._apply_size_preset)
         self.cmb_bust_mode = QComboBox(); self.cmb_bust_mode.addItems(["High + Full Bust (Recommended)", "Full Bust Only (Standard Block)"]); self.cmb_bust_mode.currentIndexChanged.connect(self._update_cup_readout)
         self.lbl_cup_info = QLabel("Cup Diff: 6.0 cm (B/C)"); self.lbl_cup_info.setStyleSheet("color: #80ed99; font-weight: bold;")
         pf.addRow("Units:", self.cmb_units); pf.addRow("Preset:", self.cmb_size); pf.addRow("Bust Fit:", self.cmb_bust_mode); pf.addRow("Cup:", self.lbl_cup_info)
+        prof_row = QHBoxLayout()
+        btn_sp = QPushButton("Save Profile"); btn_sp.setObjectName("secondary"); btn_sp.clicked.connect(self.save_body_profile)
+        btn_lp = QPushButton("Load Profile"); btn_lp.setObjectName("secondary"); btn_lp.clicked.connect(self.load_body_profile)
+        prof_row.addWidget(btn_sp); prof_row.addWidget(btn_lp); pf.addRow(prof_row)
         lay.addWidget(grp_preset)
 
         grp_m = QGroupBox("Women's Tailoring Measurements"); mf = QFormLayout(grp_m); self.m_spins: Dict[str, QDoubleSpinBox] = {}; d = BodyMeasurements()
@@ -307,46 +383,23 @@ class GarmentCADWindow(QMainWindow):
     def _build_performance_tab(self) -> QWidget:
         scroll = QScrollArea(); scroll.setWidgetResizable(True); w = QWidget(); lay = QVBoxLayout(w)
         grp = QGroupBox("Pole, Dance, Aerial & Activewear Studio"); f = QFormLayout(grp)
-
-        self.p_cat = QComboBox(); self.p_cat.addItems(list(PERFORMANCE_STYLES.keys()))
-        self.p_style = QComboBox()
+        self.p_cat, self.p_style = QComboBox(), QComboBox(); self.p_cat.addItems(list(PERFORMANCE_STYLES.keys()))
         self.p_comp = QComboBox(); self.p_comp.addItems(list(COMPRESSION_LEVELS.keys())); self.p_comp.setCurrentIndex(2)
-        self.p_fab = QComboBox(); self.p_fab.addItems(list(FABRIC_PROFILES.keys()))
-        self.p_fab.setCurrentText("Swimwear Tricot / Nylon-Spandex (4-Way, -18% Ease)")
-        self.p_sa = QDoubleSpinBox(); self.p_sa.setRange(0.0, 1.5); self.p_sa.setValue(0.6); self.p_sa.setSuffix(" cm (Flatlock/Serger)")
-
-        self.p_mesh_yoke = QCheckBox("Split Upper Chest Into Illusion Power-Mesh Yoke")
-        self.p_mesh_yoke.setChecked(True)
-        self.p_scrunch = QCheckBox("Center-Back Scrunch / Ruched Elastic Seam (Pole Shorts)")
-        self.p_scrunch.setChecked(True)
-        self.p_pockets = QCheckBox("Add Side-Thigh Compression Phone Pockets (Leggings/Shorts)")
-        self.p_pockets.setChecked(True)
-
-        f.addRow("Discipline:", self.p_cat)
-        f.addRow("Garment Style:", self.p_style)
-        f.addRow("Compression / Ease:", self.p_comp)
-        f.addRow("Base Performance Fabric:", self.p_fab)
-        f.addRow("Seam Allowance:", self.p_sa)
-        f.addRow("", self.p_mesh_yoke)
-        f.addRow("", self.p_scrunch)
-        f.addRow("", self.p_pockets)
-
-        note = QLabel("Tip: Legging inseams, thigh/knee/ankle circumferences, and crotch depth are shared with the Accessory Measurements panel in Tab 5.")
-        note.setWordWrap(True); note.setStyleSheet("color: #94a3b8; font-style: italic; padding-top: 8px;")
-        lay.addWidget(grp); lay.addWidget(note); lay.addStretch()
-        scroll.setWidget(w)
-
-        self.p_cat.currentTextChanged.connect(self._update_performance_styles)
-        self._update_performance_styles("Pole Wear")
+        self.p_fab = QComboBox(); self.p_fab.addItems(list(FABRIC_PROFILES.keys())); self.p_fab.setCurrentText("Swimwear Tricot / Nylon-Spandex (4-Way, -18% Ease)")
+        self.p_sa = QDoubleSpinBox(); self.p_sa.setRange(0.0, 1.5); self.p_sa.setValue(0.6); self.p_sa.setSuffix(" cm")
+        self.p_mesh_yoke = QCheckBox("Split Upper Chest Into Illusion Power-Mesh Yoke"); self.p_mesh_yoke.setChecked(True)
+        self.p_scrunch = QCheckBox("Center-Back Scrunch / Ruched Elastic Seam"); self.p_scrunch.setChecked(True)
+        self.p_pockets = QCheckBox("Add Side-Thigh Compression Phone Pockets"); self.p_pockets.setChecked(True)
+        for lbl, wdg in [("Discipline:", self.p_cat), ("Style:", self.p_style), ("Compression:", self.p_comp), ("Fabric:", self.p_fab), ("Seam Allow:", self.p_sa), ("", self.p_mesh_yoke), ("", self.p_scrunch), ("", self.p_pockets)]:
+            f.addRow(lbl, wdg)
+        lay.addWidget(grp); lay.addStretch(); scroll.setWidget(w)
+        self.p_cat.currentTextChanged.connect(self._update_performance_styles); self._update_performance_styles("Pole Wear")
         return scroll
 
     # --- UI Helpers ---
     def _update_performance_styles(self, cat: str):
         self.p_style.clear(); self.p_style.addItems(PERFORMANCE_STYLES[cat])
-        if cat == "Pole Wear": self.p_comp.setCurrentIndex(2)
-        elif cat == "Aerial & Acro": self.p_comp.setCurrentIndex(2)
-        elif cat == "Dance & Lyrical": self.p_comp.setCurrentIndex(0)
-        else: self.p_comp.setCurrentIndex(1)
+        self.p_comp.setCurrentIndex(2 if cat in ("Pole Wear", "Aerial & Acro") else (0 if cat == "Dance & Lyrical" else 1))
 
     def _update_accessory_styles(self, cat: str):
         self.a_style.clear(); self.a_style.addItems(ACCESSORY_STYLES[cat])
@@ -400,11 +453,71 @@ class GarmentCADWindow(QMainWindow):
         factor = 1.0 if self._last_unit_cm else 2.54
         return BodyMeasurements(bust_mode=self.cmb_bust_mode.currentText(), **{k: sp.value() * factor for k, sp in self.m_spins.items()})
 
+    def _apply_measurements_cm(self, body_dict: Dict[str, Any], acc_dict: Optional[Dict[str, Any]] = None):
+        factor = 1.0 if self._last_unit_cm else (1.0 / 2.54)
+        if "bust_mode" in body_dict: self.cmb_bust_mode.setCurrentText(body_dict["bust_mode"])
+        for k, sp in self.m_spins.items():
+            if k in body_dict: sp.blockSignals(True); sp.setValue(float(body_dict[k]) * factor); sp.blockSignals(False)
+        if acc_dict:
+            for k, sp in self.a_spins.items():
+                if k in acc_dict: sp.blockSignals(True); sp.setValue(int(acc_dict[k]) if isinstance(sp, QSpinBox) else float(acc_dict[k])); sp.blockSignals(False)
+        self._update_cup_readout()
+
     def _read_accessory_measurements(self) -> AccessoryMeasurements:
         return AccessoryMeasurements(**{k: sp.value() for k, sp in self.a_spins.items()})
 
     def _update_cup_readout(self):
         m = self._read_measurements(); self.lbl_cup_info.setText(f"Cup Diff: {m.cup_diff_cm:.1f} cm ({m.estimated_cup_label})")
+
+    def _capture_ui_state(self) -> Dict[str, Any]:
+        return {
+            "active_tab": self.craft_tabs.currentIndex(), "color": self.cmb_color.currentText(),
+            "backdrop": self.cmb_backdrop.currentText(), "show_sa": self.chk_show_sa.isChecked(),
+            "show_support": self.chk_show_support.isChecked(), "show_croquis": self.chk_croquis.isChecked(),
+        }
+
+    # --- Save / Load Project & Body Profiles ---
+    def save_project(self):
+        if not self.current_result: return
+        path, _ = QFileDialog.getSaveFileName(self, "Save Garment CAD Project", "garment_project.json", "CAD Project (*.json)")
+        if path:
+            save_project_json(path, self._read_measurements(), self._read_accessory_measurements(), self._capture_ui_state(), self.current_result)
+            QMessageBox.information(self, "Project Saved", f"Saved full workspace to:\n{path}")
+
+    def load_project(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load Garment CAD Project", "", "CAD Project (*.json)")
+        if not path: return
+        try:
+            data = load_project_json(path)
+            self._apply_measurements_cm(data.get("body_measurements_cm", {}), data.get("accessory_measurements_cm"))
+            ui = data.get("ui_state", {})
+            if "active_tab" in ui:
+                self.craft_tabs.blockSignals(True); self.craft_tabs.setCurrentIndex(int(ui["active_tab"])); self.craft_tabs.blockSignals(False)
+            if "color" in ui: self.cmb_color.setCurrentText(ui["color"])
+            if "backdrop" in ui: self.cmb_backdrop.setCurrentText(ui["backdrop"])
+            if "show_croquis" in ui: self.chk_croquis.setChecked(bool(ui["show_croquis"]))
+            self.current_result = data["deserialized_result"]
+            self._refresh_views(reset_history=True); self._refresh_outputs()
+            QMessageBox.information(self, "Project Loaded", f"Restored project:\n{self.current_result.style_title}")
+        except Exception as exc:
+            QMessageBox.critical(self, "Load Error", f"Could not load project file:\n{exc}")
+
+    def save_body_profile(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save Body Measurement Profile", "body_profile.json", "Profile (*.json)")
+        if path:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"body_measurements_cm": asdict(self._read_measurements()), "accessory_measurements_cm": asdict(self._read_accessory_measurements())}, f, indent=2)
+            QMessageBox.information(self, "Profile Saved", f"Saved body & accessory measurements to:\n{path}")
+
+    def load_body_profile(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load Body Measurement Profile", "", "Profile (*.json)")
+        if not path: return
+        try:
+            with open(path, "r", encoding="utf-8") as f: data = json.load(f)
+            self._apply_measurements_cm(data.get("body_measurements_cm", {}), data.get("accessory_measurements_cm"))
+            self.generate_current_tab()
+        except Exception as exc:
+            QMessageBox.critical(self, "Profile Error", f"Could not load body profile:\n{exc}")
 
     def generate_current_tab(self):
         m = self._read_measurements()
@@ -462,17 +575,26 @@ class GarmentCADWindow(QMainWindow):
 
     def _refresh_visualizer_only(self):
         if not self.current_result: return
-        cov = self.visualizer.render_assembled(self.current_result, FIBER_COLORS[self.cmb_color.currentText()], self.cmb_backdrop.currentText())
+        cov = self.visualizer.render_assembled(
+            self.current_result, FIBER_COLORS[self.cmb_color.currentText()], self.cmb_backdrop.currentText(),
+            body_m=self._read_measurements(), show_croquis=self.chk_croquis.isChecked(),
+        )
         if self.current_result.discipline in ("Hybrid Multi-Craft", "Performance & Activewear"):
-            self.lbl_coverage.setText("Multi-Zone / Sheer-Opaque Density Active")
+            self.lbl_coverage.setText("Multi-Zone / Per-Piece Density Active")
         else:
             desc = "Very Open / Sheer" if cov < 45 else ("Semi-Sheer / Openwork" if cov < 72 else ("Dense / Slight Light" if cov < 90 else "Opaque"))
             self.lbl_coverage.setText(f"Fiber Coverage: {cov:.0f}% ({desc})")
+
+    def _refresh_nesting_report(self):
+        if not self.current_result: return
+        bw = BOLT_WIDTHS_CM[self.cmb_bolt_w.currentText()]
+        self.txt_nesting.setPlainText(calculate_bolt_nesting(self.current_result, bolt_width_cm=bw))
 
     def _refresh_outputs(self):
         res = self.current_result
         if not res: return
         self.txt_manifest.setPlainText(res.seam_map_text)
+        self._refresh_nesting_report()
         self.tbl_craft.clear()
         if res.craft_table_headers:
             self.tbl_craft.setColumnCount(len(res.craft_table_headers)); self.tbl_craft.setHorizontalHeaderLabels(res.craft_table_headers)
@@ -481,19 +603,49 @@ class GarmentCADWindow(QMainWindow):
                 for c_i, val in enumerate(row): self.tbl_craft.setItem(r_i, c_i, QTableWidgetItem(val))
             self.tbl_craft.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         else:
-            self.tbl_craft.setColumnCount(4); self.tbl_craft.setHorizontalHeaderLabels(["Piece Name", "Type", "Cut Qty / Craft Zone", "Construction Notes"])
+            self.tbl_craft.setColumnCount(4); self.tbl_craft.setHorizontalHeaderLabels(["Piece Name", "Type", "Cut Qty / Overrides", "Construction Notes"])
             self.tbl_craft.setRowCount(len(res.pieces))
             for r_i, p in enumerate(res.pieces):
                 self.tbl_craft.setItem(r_i, 0, QTableWidgetItem(p.name)); self.tbl_craft.setItem(r_i, 1, QTableWidgetItem(p.craft_override or p.category))
                 self.tbl_craft.setItem(r_i, 2, QTableWidgetItem(p.cut_qty)); self.tbl_craft.setItem(r_i, 3, QTableWidgetItem(p.notes))
             self.tbl_craft.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
 
-    def export_dxf(self, net: bool):
+    # --- Export Handlers ---
+    def export_dxf_drapexd_3d(self):
         if not self.current_result: return
-        path, _ = QFileDialog.getSaveFileName(self, "Export ASTM D6673 DXF (mm)", f"pattern_{'drapexd_net' if net else 'production_cut'}.dxf", "DXF Files (*.dxf)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export DrapeXD 3D-Ready DXF (mm)", "pattern_drapexd_3d_ready.dxf", "DXF Files (*.dxf)")
         if path:
-            export_dxf_aama(self.current_result, path, net_for_drapexd=net)
-            QMessageBox.information(self, "DXF Exported", f"Saved true-scale (mm) ASTM D6673 DXF to:\n{path}\n\nCompanion seam & hardware BOM saved alongside it.")
+            export_dxf_aama(
+                self.current_result, path,
+                net_for_drapexd=True, unfold_for_3d=True, shell_only=True,
+                anatomical_layout=True, v_cut_darts=self.chk_v_darts.isChecked(),
+            )
+            QMessageBox.information(
+                self, "DrapeXD 3D-Ready DXF Exported",
+                f"Saved DrapeXD 3D-Ready DXF (mm) to:\n{path}\n\n"
+                "• Edge-anchored Seam-Match Labels ([1] SHOULDER, [2] SIDE, [3] WAIST...)\n"
+                f"• True V-Cut Perimeter Darts: {'ON' if self.chk_v_darts.isChecked() else 'OFF'}\n"
+                "• Auto-matched arc-length seam notches & Layer 2 turn points\n"
+                "• DrapeXD Fabric Physics Cheat-Sheet saved in companion _seam_map.txt",
+            )
+
+    def export_obj_companion(self):
+        if not self.current_result: return
+        path, _ = QFileDialog.getSaveFileName(self, "Export Experimental Pre-Wrapped 3D OBJ", "pattern_prewrapped_3d.obj", "OBJ Mesh (*.obj)")
+        if path:
+            export_companion_obj_wrapped(self.current_result, self._read_measurements(), path)
+            QMessageBox.information(self, "3D OBJ Exported", f"Saved pre-wrapped cylindrical 3D companion mesh (cm, with 2D pattern UVs) to:\n{path}")
+
+    def export_dxf_production(self):
+        if not self.current_result: return
+        path, _ = QFileDialog.getSaveFileName(self, "Export Production Cut DXF (mm)", "pattern_production_cut.dxf", "DXF Files (*.dxf)")
+        if path:
+            export_dxf_aama(
+                self.current_result, path,
+                net_for_drapexd=False, unfold_for_3d=False, shell_only=False,
+                anatomical_layout=False, v_cut_darts=False,
+            )
+            QMessageBox.information(self, "Production DXF Exported", f"Saved full production DXF (with seam allowances & support pieces) to:\n{path}")
 
     def export_a0(self):
         if not self.current_result: return

@@ -12,6 +12,7 @@ def camel(name):
     else:
         parts = core.split('_')
         out = parts[0] + ''.join(p[:1].upper() + p[1:] for p in parts[1:])
+    if out == '': return '_' * max(1, lead)
     if out in JS_RESERVED: out += '_'
     return out
 
@@ -32,7 +33,7 @@ EXTERN = {          # python name -> (ts name, module)
 CTORS = {'PatternPiece': 'createPatternPiece', 'GenerationResult': 'createGenerationResult',
          'CutoutFeature': 'createCutoutFeature', 'HardwareAnchor': 'createHardwareAnchor'}
 NUM_FUNCS = {'len','int','float','abs','round','sum'}
-MATH_MAP = {'sin':'Math.sin','cos':'Math.cos','hypot':'Math.hypot','sqrt':'Math.sqrt','acos':'Math.acos','atan2':'Math.atan2','floor':'Math.floor','ceil':'Math.ceil','radians':'pyRadians','degrees':'pyDegrees','tan':'Math.tan','pow':'Math.pow','atan':'Math.atan','asin':'Math.asin','fabs':'Math.abs'}
+MATH_MAP = {'sin':'Math.sin','cos':'Math.cos','hypot':'Math.hypot','sqrt':'Math.sqrt','acos':'Math.acos','atan2':'Math.atan2','floor':'Math.floor','ceil':'Math.ceil','radians':'pyRadians','degrees':'pyDegrees','tan':'Math.tan','pow':'Math.pow','atan':'Math.atan','asin':'Math.asin','fabs':'Math.abs','cosh':'Math.cosh','sinh':'Math.sinh','tanh':'Math.tanh','asinh':'Math.asinh','exp':'Math.exp','log':'Math.log','log10':'Math.log10','trunc':'Math.trunc'}
 
 def ann_type(a):
     if a is None: return None
@@ -390,6 +391,7 @@ class Emitter:
             if nm == 'any': return f'pyAny({args[0]})'
             if nm == 'all': return f'pyAll({args[0]})'
             if nm == 'next': return f'pyNext({", ".join(args)})'
+            if nm == 'id': return f'pyId({args[0]})'
             if nm == 'isinstance': raise NotImplementedError('isinstance')
             if nm == 'compute_live_seam_deltas':
                 c.imports.add(nm); return f'computeLiveSeamDeltas({self.paren(args[0])}.pieces)'

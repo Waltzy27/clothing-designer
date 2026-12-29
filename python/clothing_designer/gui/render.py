@@ -1,4 +1,4 @@
-"""gui.render (split from Clothes_Designer_v8.py)."""
+"""gui.render (split from the single-file script)."""
 from typing import Any, Dict, Tuple
 
 from PyQt6.QtCore import QPointF, Qt
@@ -10,6 +10,17 @@ FIBER_COLORS = {
     "Crimson Red": QColor("#d62828"), "Jet Black": QColor("#22262c"),
     "Sage Green": QColor("#84a98c"), "Terracotta": QColor("#e07a5f"),
     "Navy Blue": QColor("#2b4570"), "Blush Pink": QColor("#f2b5c4"),
+    "Gold / Champagne": QColor("#d4af37"), "Plum / Wine": QColor("#6d2e46"),
+}
+
+
+WEAVE_OVERRIDE_MAP = {
+    "Sheer Power Mesh": "sheer_mesh",
+    "Opaque Knit / Spandex": "knit",
+    "Crisp Woven": "woven",
+    "Rib Knit": "rib",
+    "Open Linen": "open_woven",
+    "Twill / Denim": "twill",
 }
 
 
@@ -73,7 +84,7 @@ def build_density_tile_brush(viz_params: Dict[str, Any], fiber_color: QColor, sc
         img = QImage(cell, cell, QImage.Format.Format_ARGB32_Premultiplied); img.fill(Qt.GlobalColor.transparent)
         p = QPainter(img); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if weave == "sheer_mesh":
-            sheer_col = QColor(fiber_color); sheer_col.setAlpha(140)
+            sheer_col = QColor(fiber_color); sheer_col.setAlpha(135)
             p.setPen(QPen(sheer_col, 1.2)); p.drawLine(0, 0, cell, cell); p.drawLine(cell, 0, 0, cell)
         elif weave == "open_woven":
             bg = QColor(fiber_color); bg.setAlpha(215); p.fillRect(0, 0, cell, cell, bg)

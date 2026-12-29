@@ -1,4 +1,4 @@
-// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
+// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
 // @ts-nocheck
 /* eslint-disable */
 import { cubicBezier, makeGrainline, polylineLength } from './geometry';
@@ -12,7 +12,7 @@ export class SloperEngine {
   }
 
   static draftBodiceFront(m: any, easeBust: any, easeWaist: any, neckline: any = "Scoop", sleeveless: any = false, grainAngle: any = 0, saCm: any = 1.5, onFold: any = true, lengthOffset: any = 0): any {
-    let fLen: any, qFrame: any, qFull: any, bustDartIntake: any, qBust: any, qWaist: any, neckW: any, neckD: any, shX: any, shDrop: any, armholeD: any, waistDartW: any, sideWaistX: any, pts: any, neckCurve: any, ranges: any, armStart: any, armCurve: any, armEnd: any, armLen: any, sideEnd: any, darts: any, drillHoles: any, apexX: any, apexY: any, sideYMid: any, halfD: any;
+    let fLen: any, qFrame: any, qFull: any, bustDartIntake: any, qBust: any, qWaist: any, neckW: any, neckD: any, shX: any, shDrop: any, armholeD: any, waistDartW: any, sideWaistX: any, pts: any, neckCurve: any, ranges: any, shStart: any, armStart: any, armCurve: any, armEnd: any, armLen: any, sideEnd: any, darts: any, drillHoles: any, apexX: any, apexY: any, sideYMid: any, halfD: any;
     if (neckline === "Cowl (Bias Drape)") {
       grainAngle = 45;
     }
@@ -41,8 +41,10 @@ export class SloperEngine {
     pts.push(...neckCurve);
     ranges = {};
     if (neckline !== "Strapless / Bandeau") {
+      shStart = pts.length - 1;
       pts.push([shX, shDrop]);
       armStart = pts.length - 1;
+      ranges["Front Shoulder"] = [shStart, armStart];
       armCurve = cubicBezier([shX, shDrop], [shX - 0.8, shDrop + ((armholeD - shDrop) * 0.55)], [m.acrossFront / 2, armholeD], [qBust, armholeD], 16);
       pts.push(...pySlice(armCurve, 1, undefined));
       armEnd = pts.length - 1;
@@ -72,7 +74,7 @@ export class SloperEngine {
   }
 
   static draftBodiceBack(m: any, easeBust: any, easeWaist: any, neckline: any = "Scoop", sleeveless: any = false, grainAngle: any = 0, saCm: any = 1.5, onFold: any = false, lengthOffset: any = 0): any {
-    let bLen: any, qBust: any, qWaist: any, neckW: any, neckD: any, shX: any, shDrop: any, armholeD: any, waistDartW: any, sideWaistX: any, pts: any, ranges: any, armEnd: any, armLen: any, armStart: any, armCurve: any, sideEnd: any, darts: any, drillHoles: any, dx: any;
+    let bLen: any, qBust: any, qWaist: any, neckW: any, neckD: any, shX: any, shDrop: any, armholeD: any, waistDartW: any, sideWaistX: any, pts: any, ranges: any, armEnd: any, armLen: any, shStart: any, armStart: any, armCurve: any, sideEnd: any, darts: any, drillHoles: any, dx: any;
     ;[easeBust, bLen] = SloperEngine.applyBiasPhysics(easeBust, m.backWaistLen + lengthOffset, grainAngle);
     ;[qBust, qWaist] = [(((frameBust(m)) + easeBust) / 4) - 0.5, ((m.waist + easeWaist) / 4) - 0.5];
     neckW = ((m.neckBase / 6) + 0.5) + (neckline === "Boat" ? 3.5 : 0);
@@ -87,8 +89,10 @@ export class SloperEngine {
       ;[armEnd, armLen] = [pts.length - 1, 0];
     } else {
       pts.push(...cubicBezier([0, neckD], [neckW * 0.5, neckD], [neckW, neckD * 0.35], [neckW, 0], 12));
+      shStart = pts.length - 1;
       pts.push([shX, shDrop]);
       armStart = pts.length - 1;
+      ranges["Back Shoulder"] = [shStart, armStart];
       armCurve = cubicBezier([shX, shDrop], [shX - 0.5, pyAdd(shDrop, (armholeD - shDrop) * 0.5)], [m.acrossBack / 2, armholeD], [qBust, armholeD], 16);
       pts.push(...pySlice(armCurve, 1, undefined));
       armEnd = pts.length - 1;

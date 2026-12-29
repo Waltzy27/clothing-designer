@@ -1,9 +1,9 @@
-// GENERATED from Clothes_Designer_v8.py by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
+// GENERATED from the single-file Python source by python/tools/py2ts.py. Edit the generator or the Python source, not this file.
 // @ts-nocheck
 /* eslint-disable */
 import { cubicBezier, linspace, makeGrainline, polylineLength } from './geometry';
 import { offsetPolygon } from './polygon';
-import { pyAdd, pyAny, pyEnumerate, pyGet, pyIn, pyList, pyMax, pyMin, pyRange, pyReversed, pySlice, pyStr, truthy } from './pyrt';
+import { pyAdd, pyAny, pyEnumerate, pyGet, pyIn, pyLen, pyList, pyMax, pyMin, pyRange, pyReversed, pySlice, pyStr, truthy } from './pyrt';
 import { SloperEngine } from './sloper';
 import { createPatternPiece } from './types';
 
@@ -225,7 +225,7 @@ export class AccessoriesEngine {
     fRaw = pyAdd(pyAdd(pyAdd(pyAdd(pyList(fj), pyList(pySlice(fin, 1, undefined))), [[hhw, outLen]]), pyList(pySlice(fout, 1, undefined))), [[fwi, 1]]);
     fmx = pyMin((() => { const _r: any[] = []; for (const pt of fRaw) { _r.push(pt[0]); } return _r; })());
     fPts = (() => { const _r: any[] = []; for (const [x, y] of fRaw) { _r.push([x - fmx, y]); } return _r; })();
-    fp = createPatternPiece({name: `${style} Front Leg`, category: "Main", cutQty: "Cut 2 (Mirrored)", onFold: false, isFullWidth: true, sewOutline: fPts, cutOutline: offsetPolygon(fPts, saCm), grainline: makeGrainline(fPts, 0), seamLengths: {"Front Inseam": polylineLength(fin)}, role: "front_pant", saCm: saCm});
+    fp = createPatternPiece({name: `${style} Front Leg`, category: "Main", cutQty: "Cut 2 (Mirrored)", onFold: false, isFullWidth: true, sewOutline: fPts, cutOutline: offsetPolygon(fPts, saCm), grainline: makeGrainline(fPts, 0), seamLengths: {"Front Inseam": polylineLength(fin)}, seamIndexRanges: {"Front Inseam": [fj.length - 1, (fj.length + (pyLen(fin))) - 2]}, role: "front_pant", saCm: saCm});
     bhs = pyAdd((pyAdd(qH, bce)) * 0.5, 0.8);
     ;[bix, box] = [-bhs, bhs];
     ;[bwi, bwo, bry] = [pyAdd(pyAdd(bix, bce), 2), pyAdd(pyAdd(pyAdd(pyAdd(bix, bce), 2), qW), (truthy(isTight) ? 0 : 3)), -3.2];
@@ -235,7 +235,7 @@ export class AccessoriesEngine {
     bRaw = pyAdd(pyAdd(pyAdd(pyAdd(pyList(bj), pyList(pySlice(bin, 1, undefined))), [[hhw + 1, outLen]]), pyList(pySlice(bout, 1, undefined))), [[bwi, bry]]);
     bmx = pyMin((() => { const _r: any[] = []; for (const pt of bRaw) { _r.push(pt[0]); } return _r; })());
     bPts = (() => { const _r: any[] = []; for (const [x, y] of bRaw) { _r.push([x - bmx, y - bry]); } return _r; })();
-    bp = createPatternPiece({name: `${style} Back Leg`, category: "Main", cutQty: "Cut 2 (Mirrored)", onFold: false, isFullWidth: true, sewOutline: bPts, cutOutline: offsetPolygon(bPts, saCm), grainline: makeGrainline(bPts, 0), seamLengths: {"Back Inseam": polylineLength(bin)}, role: "back_pant", saCm: saCm});
+    bp = createPatternPiece({name: `${style} Back Leg`, category: "Main", cutQty: "Cut 2 (Mirrored)", onFold: false, isFullWidth: true, sewOutline: bPts, cutOutline: offsetPolygon(bPts, saCm), grainline: makeGrainline(bPts, 0), seamLengths: {"Back Inseam": polylineLength(bin)}, seamIndexRanges: {"Back Inseam": [bj.length - 1, (bj.length + (pyLen(bin))) - 2]}, role: "back_pant", saCm: saCm});
     pieces = [fp, bp];
     if (truthy(pyAny((() => { const _r: any[] = []; for (const k of ["Jumpsuit", "Romper", "Catsuit"]) { _r.push(pyIn(k, style)); } return _r; })()))) {
       ;[eb, ew] = [(truthy(isTight) ? -m.fullBust * 0.14 : 4), (truthy(isTight) ? -m.waist * 0.14 : 3)];
