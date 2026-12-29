@@ -44,7 +44,7 @@ export function startApp(root: HTMLElement): void {
   let viewTab = 0;
   let backdrop = BACKDROPS[0]!;
   let fiberName = Object.keys(FIBER_COLORS)[0]!;
-  let outputIndex = 0;
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   let syncing = false;
   const coverage = el('span', { class: 'coverage', text: 'Fiber Coverage: --%' });
   const hud = el('div', { class: 'hud', text: 'Tap or click a piece to select it. Drag to pan, pinch or scroll to zoom.' });
@@ -54,7 +54,6 @@ export function startApp(root: HTMLElement): void {
   const measurementsBox = el('div', { class: 'panel measurements' });
   const tabsBox = el('div', { class: 'tab-buttons' });
   const formBox = el('div', { class: 'panel form' });
-  const outputTabs = el('div', { class: 'tab-buttons small' });
   const layout = el('div', { class: 'layout' });
 
   // ---------------------------------------------------------------------------------------- generation
@@ -157,22 +156,6 @@ export function startApp(root: HTMLElement): void {
     table.append(el('thead', {}, el('tr', {}, ...headers.map((h) => el('th', { text: h })))));
     table.append(el('tbody', {}, ...rows.map((r) => el('tr', {}, ...r.map((c) => el('td', { text: c }))))));
     tableBox.append(table);
-    manifest.style.display = outputIndex === 0 ? 'block' : 'none';
-    tableBox.style.display = outputIndex === 1 ? 'block' : 'none';
-    nesting.style.display = outputIndex === 2 ? 'block' : 'none';
-  }
-
-  function drawOutputTabs(): void {
-    outputTabs.replaceChildren();
-    ['Seam, Elastic & Hardware BOM Manifest', 'Pieces / Crochet / Macramé Table', 'Fabric Bolt Nesting & Yardage'].forEach((title, i) => {
-      const b = el('button', { class: i === outputIndex ? 'tab active' : 'tab', text: title });
-      b.addEventListener('click', () => {
-        outputIndex = i;
-        drawOutputTabs();
-        drawOutputs();
-      });
-      outputTabs.append(b);
-    });
   }
 
   // ---------------------------------------------------------------------------------------- forms
@@ -407,8 +390,8 @@ export function startApp(root: HTMLElement): void {
     button('Redo', 'secondary', doRedo),
     button('Reset Piece', 'secondary', withPiece((r, p) => { resetPiece(r, history, p); })),
     button('Fit View', 'secondary', () => view.fit()),
-    'Piece Color:', pieceColor, 'Weave:', pieceWeave,
   );
+  const pieceBar = el('div', { class: 'bar' }, 'Piece Color:', pieceColor, 'Weave:', pieceWeave);
   const cutBar = el('div', { class: 'bar' },
     'Cutout:', cutShape, cutW.wrap, cutH.wrap, cutAng.wrap,
     button('+ Cutout', 'cutout', withPiece((r, p) => { addCutout(r, history, p, cutShape.value, cutW.get(), cutH.get(), cutAng.get(), 'Bias Binding'); })),
@@ -427,11 +410,8 @@ export function startApp(root: HTMLElement): void {
     button('Rotate Dart', 'secondary', withPiece((r, p) => { rotateDart(r, history, p, dartSel.value); })),
     '| Trim:', trimSel,
     button('Apply Trim / Pleats', 'accent', withPiece((r, p) => { applyTrim(r, history, p, trimSel.value); })),
-    '| Bolt:', boltSel,
     button('Yardage Report', 'secondary', () => {
-      outputIndex = 2;
-      drawOutputTabs();
-      drawOutputs();
+      selectViewTab(4);
       refreshNesting();
     }),
   );
@@ -457,28 +437,37 @@ export function startApp(root: HTMLElement): void {
     fiberName = colorSel.value;
     refreshViz();
   });
-  const editorPane = el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, modBar, hud, view.root as unknown as Node);
+  const moreTools = el('details', { class: 'tools' }, el('summary', { text: 'Piece tools: colour, weave, cutouts, catenary, hardware, darts, trims' }), pieceBar, cutBar, hwBar, modBar) as HTMLDetailsElement;
+  moreTools.open = !coarse;
+  const editorPane = el('div', { class: 'view-wrap' }, editBar, moreTools, hud, view.root as unknown as Node);
   const vizPane = el('div', { class: 'view-wrap' },
     el('div', { class: 'bar' }, 'Backdrop:', backdropSel, 'Fiber / Fabric Color:', colorSel,
       checkbox('Body Croquis', true, (v) => { showCroquis = v; refreshViz(); }), coverage),
     viz.root as unknown as Node,
   );
+  const manifestPane = el('div', { class: 'view-wrap scroll' }, manifest);
+  const tablePane = el('div', { class: 'view-wrap scroll' }, tableBox);
+  const nestingPane = el('div', { class: 'view-wrap scroll' }, el('div', { class: 'bar' }, 'Bolt width:', boltSel), nesting);
+  const panes = [editorPane, vizPane, manifestPane, tablePane, nestingPane];
   const viewTabs = el('div', { class: 'tab-buttons' });
+  const viewTitles = ['Pattern Pieces (CAD)', 'Assembled Visualizer', 'Seam & BOM Manifest', 'Pieces Table', 'Bolt Nesting & Yardage'];
+  function selectViewTab(i: number): void {
+    viewTab = i;
+    panes.forEach((p, j) => {
+      p.style.display = j === i ? 'flex' : 'none';
+    });
+    drawViewTabs();
+    if (i === 0 && result) view.refresh();
+    refreshViz();
+  }
   function drawViewTabs(): void {
     viewTabs.replaceChildren();
-    ['CAD Pattern Editor', 'Assembled Visualizer'].forEach((title, i) => {
+    viewTitles.forEach((title, i) => {
       const b = el('button', { class: i === viewTab ? 'tab active' : 'tab', text: title });
-      b.addEventListener('click', () => {
-        viewTab = i;
-        editorPane.style.display = i === 0 ? 'flex' : 'none';
-        vizPane.style.display = i === 1 ? 'flex' : 'none';
-        drawViewTabs();
-        refreshViz();
-      });
+      b.addEventListener('click', () => selectViewTab(i));
       viewTabs.append(b);
     });
   }
-  vizPane.style.display = 'none';
 
   // ---------------------------------------------------------------------------------------- projects
   const projectInput = el('input', { type: 'file', accept: '.json,application/json', class: 'hidden' });
@@ -574,7 +563,7 @@ export function startApp(root: HTMLElement): void {
     return el('label', { class: 'check' }, box, ' ' + label);
   }
 
-  const header = el('div', { class: 'toolbar' }, ...([
+  const headerBar = el('div', { class: 'toolbar' }, ...([
     button('Generate / Reset', 'primary', regenerate),
     button('Save Project', 'secondary', saveProject),
     button('Load Project', 'secondary', () => projectInput.click()),
@@ -590,6 +579,8 @@ export function startApp(root: HTMLElement): void {
     checkbox('SA', true, (v) => { showSa = v; drawResult(false); }),
     checkbox('Support', true, (v) => { showSupport = v; drawResult(false); }),
   ] as Child[]));
+  const header = el('details', { class: 'file-menu' }, el('summary', { text: 'File, export & view options' }), headerBar) as HTMLDetailsElement;
+  header.open = !coarse;
 
   // ---------------------------------------------------------------------------------------- panels (phones and tablets show one at a time)
   const panelSwitch = el('div', { class: 'panel-switch' });
@@ -607,8 +598,7 @@ export function startApp(root: HTMLElement): void {
     el('div', { class: 'pane pane-body' }, measurementsBox),
     el('div', { class: 'pane pane-garment col middle' }, tabsBox, formBox),
     el('div', { class: 'pane pane-pattern col right' },
-      viewTabs, editorPane, vizPane, outputTabs,
-      el('div', { class: 'outputs' }, manifest, tableBox, nesting),
+      viewTabs, ...panes,
     ),
   );
   root.replaceChildren(
@@ -623,7 +613,6 @@ export function startApp(root: HTMLElement): void {
   drawMeasurements();
   drawTabs();
   drawForm();
-  drawOutputTabs();
-  drawViewTabs();
+  selectViewTab(0);
   regenerate();
 }

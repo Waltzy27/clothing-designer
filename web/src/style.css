@@ -58,13 +58,13 @@ button.accent:hover { background: #0891b2; }
 .panel-switch { display: none; gap: 3px; }
 .pattern-svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 @supports (height: 100dvh) { #app { height: 100dvh; } }
-@media (max-width: 1100px) {
-  .layout { grid-template-columns: 1fr; }
+@media (max-width: 1100px), (pointer: coarse) and (max-width: 1500px) {
+  .layout { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
   .pane { display: none; }
   .layout[data-panel='body'] .pane-body, .layout[data-panel='garment'] .pane-garment, .layout[data-panel='pattern'] .pane-pattern { display: flex; }
   .panel-switch { display: flex; }
   .toolbar { gap: 4px; }
-  .outputs { height: 160px; }
+  .pane-pattern { flex: 1; }
 }
 @media (pointer: coarse) {
   button, select, input[type=number] { min-height: 40px; font-size: 16px; }
@@ -73,3 +73,14 @@ button.accent:hover { background: #0891b2; }
   .narrow { width: 72px; }
   .row .lbl { flex-basis: 120px; }
 }
+
+.pane-pattern { min-height: 0; }
+.pane-pattern > .view-wrap { flex: 1 1 0; }
+.view-wrap.scroll { overflow: auto; padding: 8px; background: #0f172a; }
+.pattern-svg { min-height: 260px; }
+details.tools { border-bottom: 1px solid #334155; }
+details.tools > summary, details.file-menu > summary { cursor: pointer; padding: 8px 10px; background: #0f172a; color: #93c5fd; font-weight: 700; list-style-position: inside; }
+details.file-menu > summary { border: 1px solid #334155; border-radius: 6px; }
+details.file-menu[open] > summary { margin-bottom: 6px; }
+@media (pointer: fine) { details.file-menu > summary { display: none; } }
+@media (pointer: coarse) { h1.title { display: none; } #app { padding: 6px; gap: 6px; } }
