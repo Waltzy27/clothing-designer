@@ -8,6 +8,7 @@ import {
 } from './drapexd';
 import { autoMatchedArcNotches, calculateBoltNesting, notchDartsIntoPerimeter, unfoldPieceFor3d } from './drapexdHand';
 import { exportDxfAama, exportPdfA0, layoutPiecesDrapexdAnatomical } from './exporters';
+import { exportCompanionObjWrapped, objFromShells } from './objExport';
 import { loadProjectJson, saveProjectJson } from './project';
 import { DEFAULT_ACCESSORY_MEASUREMENTS, DEFAULT_MEASUREMENTS } from './types';
 
@@ -204,5 +205,83 @@ describe.skipIf(!has)('v10 project files', () => {
   it('rejects files that are not projects', () => {
     expect(() => loadProjectJson('not json')).toThrow();
     expect(() => loadProjectJson('{"a":1}')).toThrow(/project/);
+  });
+});
+
+interface ObjGroup { v: number[][]; vt: number[][]; f: number[][] }
+function parseObj(text: string): Map<string, ObjGroup> {
+  const groups = new Map<string, ObjGroup>();
+  let cur: ObjGroup | null = null;
+  for (const line of text.split('\n')) {
+    if (line.startsWith('g ')) {
+      cur = { v: [], vt: [], f: [] };
+      groups.set(line.slice(2), cur);
+    } else if (cur && line.startsWith('vt ')) cur.vt.push(line.split(' ').slice(1).map(Number));
+    else if (cur && line.startsWith('v ')) cur.v.push(line.split(' ').slice(1).map(Number));
+    else if (cur && line.startsWith('f ')) cur.f.push(line.split(' ').slice(1).map((x) => Number(x.split('/')[0])));
+  }
+  return groups;
+}
+
+function groupArea(g: ObjGroup, offset: number): number {
+  let area = 0;
+  for (const [i, j, k] of g.f) {
+    const p = g.vt[i! - offset]!;
+    const q = g.vt[j! - offset]!;
+    const r = g.vt[k! - offset]!;
+    area += Math.abs((q[0]! - p[0]!) * (r[1]! - p[1]!) - (r[0]! - p[0]!) * (q[1]! - p[1]!)) / 2;
+  }
+  return area;
+}
+
+const triKeys = (g: ObjGroup, offset: number): Set<string> =>
+  new Set(g.f.map((f) => f.map((i) => g.vt[i - offset]!.map((x) => x.toFixed(4)).join(',')).sort().join('|')));
+
+describe.skipIf(!has)('v10 3D OBJ export', () => {
+  it('meshes each shell piece like Python (same pieces, same area, mostly the same triangles)', () => {
+    const failures: string[] = [];
+    let overlapSum = 0;
+    let groupsSeen = 0;
+    for (const c of fx.cases) {
+      const r = toCamel(c.result);
+      const ours = parseObj(objFromShells(r.styleTitle, c.obj_shells.map(toCamel), DEFAULT_MEASUREMENTS));
+      const theirs = parseObj(c.obj);
+      if (JSON.stringify([...ours.keys()]) !== JSON.stringify([...theirs.keys()])) {
+        failures.push(`${c.name}: pieces ${[...ours.keys()].join(',')} != ${[...theirs.keys()].join(',')}`);
+        continue;
+      }
+      let offA = 1;
+      let offB = 1;
+      for (const [name, b] of theirs) {
+        const a = ours.get(name)!;
+        const areaA = groupArea(a, offA);
+        const areaB = groupArea(b, offB);
+        if (Math.abs(areaA - areaB) > 0.02 * Math.max(1, areaB)) failures.push(`${c.name} ${name}: area ${areaA.toFixed(1)} vs ${areaB.toFixed(1)}`);
+        if (Math.abs(a.f.length - b.f.length) > Math.max(2, 0.1 * b.f.length)) failures.push(`${c.name} ${name}: ${a.f.length} faces vs ${b.f.length}`);
+        const ka = triKeys(a, offA);
+        const kb = triKeys(b, offB);
+        overlapSum += [...kb].filter((k) => ka.has(k)).length / Math.max(1, kb.size);
+        groupsSeen++;
+        offA += a.v.length;
+        offB += b.v.length;
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(overlapSum / groupsSeen).toBeGreaterThan(0.85);
+  });
+
+  it('builds a valid mesh end to end', () => {
+    for (const c of fx.cases.slice(0, 4)) {
+      const text = exportCompanionObjWrapped(toCamel(c.result), DEFAULT_MEASUREMENTS);
+      const groups = parseObj(text);
+      expect(groups.size, c.name).toBeGreaterThan(0);
+      let offset = 1;
+      for (const [name, g] of groups) {
+        expect(g.v.length, `${c.name} ${name}`).toBe(g.vt.length);
+        for (const f of g.f) for (const i of f) expect(i - offset).toBeGreaterThanOrEqual(0), expect(i - offset).toBeLessThan(g.v.length);
+        for (const v of g.v) for (const x of v) expect(Number.isFinite(x)).toBe(true);
+        offset += g.v.length;
+      }
+    }
   });
 });

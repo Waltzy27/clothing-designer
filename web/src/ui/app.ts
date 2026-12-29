@@ -2,6 +2,7 @@ import { BOLT_WIDTHS_CM, CATENARY_MATERIALS, DART_ROTATION_TARGETS, PIECE_WEAVE_
 import { calculateBoltNesting } from '../engine/drapexdHand';
 import { writeDxf } from '../engine/dxfWriter';
 import { exportDxfAama, exportPdfA0, exportPdfTiled } from '../engine/exporters';
+import { exportCompanionObjWrapped } from '../engine/objExport';
 import { renderPdf } from '../engine/pdfRender';
 import { loadProjectJson, saveProjectJson } from '../engine/project';
 import { cupDiffCm, estimatedCupLabel } from '../engine/types';
@@ -579,6 +580,7 @@ export function startApp(root: HTMLElement): void {
     button('Load Project', 'secondary', () => projectInput.click()),
     button('Export DXF (DrapeXD 3D-Ready)', 'primary3d', guarded((r) => download('pattern_drapexd_3d_ready.dxf', writeDxf(exportDxfAama(r, '', true, true, true, true, vCutDarts).toModel()), 'application/dxf'))),
     checkbox('V-Cut Darts', true, (v) => { vCutDarts = v; }),
+    button('3D OBJ (Exp.)', 'accent', guarded((r) => download('pattern_prewrapped_3d.obj', exportCompanionObjWrapped(r, readBody(ms)), 'text/plain'))),
     button('DXF (Net / 0 SA)', 'secondary', guarded((r) => download('pattern_drapexd_net.dxf', writeDxf(exportDxfAama(r, '', true).toModel()), 'application/dxf'))),
     button('DXF (Cut/SA)', 'secondary', guarded((r) => download('pattern_production_cut.dxf', writeDxf(exportDxfAama(r, '', false, false, false, false, false).toModel()), 'application/dxf'))),
     button('A0 PDF', 'secondary', guarded((r) => renderPdf(exportPdfA0(r, '').ops).save('pattern_A0_1to1.pdf'))),

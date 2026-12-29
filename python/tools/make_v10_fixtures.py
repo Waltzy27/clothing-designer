@@ -92,6 +92,11 @@ def main():
         FakeCanvas.instances.clear()
         EX.export_pdf_a0(r, os.path.join(tmp, "a0.pdf"))
         entry["pdf_a0"] = FakeCanvas.instances[0].ops
+        obj_path = os.path.join(tmp, "m.obj")
+        EX.export_companion_obj_wrapped(r, BodyMeasurements(), obj_path)
+        entry["obj"] = Path(obj_path).read_text(encoding="utf-8")
+        shells = [D.unfold_piece_for_3d(p, v_cut_darts=True) for p in r.pieces if p.category == "Main"] or [D.unfold_piece_for_3d(p, v_cut_darts=True) for p in r.pieces]
+        entry["obj_shells"] = [dataclasses.asdict(q) for q in shells]
         cases.append(entry)
 
     # A project with a catenary, pleats and a cutout, saved and reloaded by the Python code.
