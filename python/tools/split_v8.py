@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Split Clothes_Designer_v8.py into the clothing_designer package.
+"""Split the single-file Clothes Designer script (v8 or v10) into the clothing_designer package.
 
-Usage:  python split_v8.py Clothes_Designer_v8.py python/clothing_designer
+Usage:  python split_v8.py Clothes_Designer_v10.py python/clothing_designer
 Needs only the Python standard library. Re-runnable; overwrites the target modules.
 """
 import ast
@@ -17,22 +17,27 @@ def _assign(module, names):
         MODULE_OF[n] = module
 
 
-_assign("models", "Point2D CutoutFeature HardwareAnchor BodyMeasurements AccessoryMeasurements PatternPiece GenerationResult")
+_assign("models", "Point2D CutoutFeature HardwareAnchor CatenaryDrape BodyMeasurements AccessoryMeasurements PatternPiece GenerationResult")
 _assign("geometry", "CUTOUT_SHAPES HARDWARE_TYPES ATTACHMENT_MODES PRINCESS_MODES ADVANCED_SLEEVES SKIRT_MODIFIERS "
         "cubic_bezier polyline_length offset_polygon generate_cutout_polygon generate_hardware_geometry "
         "build_piece_shapely_polygon mirror_piece_to_shapely make_grainline _dedupe_closed_ring "
         "extract_control_indices deform_piece_smooth recompute_piece_geometry compute_live_seam_deltas "
-        "format_hardware_and_cutout_bom")
+        "format_hardware_and_cutout_bom solve_catenary_curve")
+_assign("drapexd", "notch_darts_into_perimeter auto_matched_arc_notches unfold_piece_for_3d rotate_bodice_dart "
+        "generate_flounce_or_ruffle_for_piece apply_pleats_or_scallops_to_piece calculate_bolt_nesting "
+        "drapexd_physics_cheat_sheet extract_corner_points")
+_assign("project", "serialize_piece deserialize_piece save_project_json load_project_json")
 _assign("sloper", "SloperEngine")
 _assign("accessories", "AccessoriesEngine")
 _assign("performance", "PerformanceEngine")
 _assign("catalogs", "WOVEN_OCCASIONS FABRIC_PROFILES WOVEN_STYLES CROCHET_STYLES MACRAME_STYLES HYBRID_GARMENT_BASES "
         "ACCESSORY_STYLES PERFORMANCE_STYLES COMPRESSION_LEVELS STRAP_OPTIONS SWIM_INTIMATE_FASTENINGS "
-        "GARMENT_CLOSURES BOTTOM_COVERAGES CROCHET_STITCH_PATTERNS")
+        "GARMENT_CLOSURES BOTTOM_COVERAGES CROCHET_STITCH_PATTERNS DART_ROTATION_TARGETS TRIM_MODIFIERS "
+        "CATENARY_MATERIALS PIECE_WEAVE_OVERRIDES BOLT_WIDTHS_CM SEAM_BADGE_MAP")
 _assign("generators", "resolve_length_cm recompute_result_tables_and_manifest generate_woven_knit generate_crochet "
         "generate_macrame generate_hybrid_garment generate_accessory_garment generate_performance_garment")
-_assign("export", "layout_pieces export_dxf_aama _draw_piece_on_pdf export_pdf_a0 export_pdf_tiled")
-_assign("gui/render", "FIBER_COLORS build_density_tile_brush")
+_assign("export", "layout_pieces layout_pieces_drapexd_anatomical export_dxf_aama export_companion_obj_wrapped _draw_piece_on_pdf export_pdf_a0 export_pdf_tiled")
+_assign("gui/render", "FIBER_COLORS WEAVE_OVERRIDE_MAP build_density_tile_brush")
 _assign("gui/canvas", "SelectablePiecePolygon EditableNodeHandle DraggableFeatureHandle PatternCanvasView AssembledVisualizerView")
 _assign("gui/window", "SIZE_PRESETS_CM GarmentCADWindow")
 
@@ -157,7 +162,7 @@ def main(src_path, out_dir):
             body += "\n\n\n" + extra_body
         path = out / (mod + ".py")
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f'"""{mod.replace("/", ".")} (split from Clothes_Designer_v8.py)."""\n' + header.rstrip() + "\n\n\n" + body + "\n", encoding="utf-8")
+        path.write_text(f'"""{mod.replace("/", ".")} (split from the single-file script)."""\n' + header.rstrip() + "\n\n\n" + body + "\n", encoding="utf-8")
         report.append((mod, len(nodes), path.read_text(encoding="utf-8").count("\n")))
 
     for mod, nodes in groups.items():
