@@ -4,7 +4,8 @@ import { generateWovenKnit } from '../engine/generators';
 import { DEFAULT_MEASUREMENTS } from '../engine/types';
 import type { GenerationResult, PatternPiece } from '../engine/types';
 import {
-  EditHistory, addCutout, addHardware, beginNodeDrag, buildHud, clearCutouts, clearHardware, commitPiece, moveFeature, moveNode, resetPiece,
+  EditHistory, addCatenary, addCutout, addHardware, applyTrim, beginNodeDrag, buildHud, clearCatenaries, clearCutouts, clearHardware, commitPiece,
+  moveFeature, moveNode, resetPiece, rotateDart, setColorOverride, setWeaveOverride,
 } from './editing';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -28,12 +29,12 @@ describe('cutouts and hardware', () => {
     expect(piece.cutouts).toHaveLength(1);
     expect(result.seamMapText).toContain('Keyhole');
     expect(history.undo(result)).toBe(true);
-    expect(piece.cutouts).toHaveLength(0);
+    expect(result.pieces[0]!.cutouts).toHaveLength(0);
     expect(result.seamMapText).not.toContain('Keyhole');
     expect(history.redo(result)).toBe(true);
-    expect(piece.cutouts).toHaveLength(1);
-    expect(clearCutouts(result, history, piece)).toBe(true);
-    expect(clearCutouts(result, history, piece)).toBe(false);
+    expect(result.pieces[0]!.cutouts).toHaveLength(1);
+    expect(clearCutouts(result, history, result.pieces[0]!)).toBe(true);
+    expect(clearCutouts(result, history, result.pieces[0]!)).toBe(false);
   });
 
   it('places a collar bar on the fold and builds its geometry', () => {
@@ -63,7 +64,7 @@ describe('node dragging', () => {
     expect(piece.sewOutline[idx[pos]!]![0]).toBeCloseTo(v[0] + 1, 9);
     expect(piece.sewOutline[idx[pos]!]![1]).toBeCloseTo(v[1] + 1, 9);
     expect(history.undo(result)).toBe(true);
-    expect(piece.sewOutline.map((p) => [p[0], p[1]])).toEqual(before);
+    expect(result.pieces[0]!.sewOutline.map((p) => [p[0], p[1]])).toEqual(before);
   });
 
   it('keeps nodes on the fold line locked to x = 0 and snaps to half a centimetre', () => {
@@ -84,16 +85,69 @@ describe('node dragging', () => {
     expect(f.cxCm).toBe(2.5);
   });
 
-  it('resets a piece to its generated outline', () => {
+  it('resets a piece to its generated outline and clears the v10 extras', () => {
     const { result, piece, history } = fresh();
     const original = piece.originalSewOutline.map((p) => [p[0], p[1]]);
     const idx = extractControlIndices(piece.sewOutline);
     const drag = beginNodeDrag(piece, idx, 2);
     moveNode(drag, piece.sewOutline[idx[2]!]![0] + 2, piece.sewOutline[idx[2]!]![1], false);
     addCutout(result, history, piece, 'Oval', 5, 7, 0, 'Bias Binding');
+    addCatenary(result, history, piece, 6, 'Metal Chain');
+    setColorOverride(result, history, piece, 'Ocean Teal');
     expect(resetPiece(result, history, piece)).toBe(true);
     expect(piece.sewOutline.map((p) => [p[0], p[1]])).toEqual(original);
     expect(piece.cutouts).toHaveLength(0);
+    expect(piece.catenaries).toHaveLength(0);
+    expect(piece.colorOverride).toBeNull();
+  });
+});
+
+describe('v10 customiser', () => {
+  it('drapes a catenary, lists it in the BOM, and clears it', () => {
+    const { result, piece, history } = fresh();
+    addCatenary(result, history, piece, 7, 'Pearl Swag');
+    expect(piece.catenaries).toHaveLength(1);
+    expect(result.seamMapText).toContain('Catenary Pearl Swag');
+    expect(clearCatenaries(result, history, piece)).toBe(true);
+    expect(result.seamMapText).not.toContain('Catenary');
+    expect(history.undo(result)).toBe(true);
+    expect(result.pieces[0]!.catenaries).toHaveLength(1);
+  });
+
+  it('sets and clears per-piece colour and weave overrides', () => {
+    const { result, piece, history } = fresh();
+    expect(setColorOverride(result, history, piece, 'Default (Global)')).toBe(false);
+    expect(setColorOverride(result, history, piece, 'Crimson Red')).toBe(true);
+    expect(setWeaveOverride(result, history, piece, 'Sheer Power Mesh')).toBe(true);
+    expect(result.seamMapText).toContain('Crimson Red');
+    expect(result.seamMapText).toContain('Sheer Power Mesh');
+    expect(setColorOverride(result, history, piece, 'Default (Global)')).toBe(true);
+    expect(piece.colorOverride).toBeNull();
+  });
+
+  it('rotates a dart and records the note', () => {
+    const { result, piece, history } = fresh();
+    rotateDart(result, history, piece, 'Shoulder Dart');
+    expect(piece.notes).toBe('Rotated to Shoulder Dart');
+    expect(piece.darts).toHaveLength(1);
+  });
+
+  it('adds a flounce as a new support piece, and undo removes it', () => {
+    const { result, piece, history } = fresh();
+    const count = result.pieces.length;
+    applyTrim(result, history, piece, 'Add Circular Spiral Flounce');
+    expect(result.pieces).toHaveLength(count + 1);
+    expect(result.pieces[count]!.name).toContain('Circular Flounce');
+    expect(history.undo(result)).toBe(true);
+    expect(result.pieces).toHaveLength(count);
+  });
+
+  it('expands a piece into pleats with mountain and valley lines', () => {
+    const { result, piece, history } = fresh();
+    applyTrim(result, history, piece, 'Expand Into Knife Pleats (2.2x)');
+    expect(piece.pleatLines.length).toBeGreaterThan(4);
+    expect(piece.pleatLines.some((l) => l[2] === 'M')).toBe(true);
+    expect(piece.pleatLines.some((l) => l[2] === 'V')).toBe(true);
   });
 });
 

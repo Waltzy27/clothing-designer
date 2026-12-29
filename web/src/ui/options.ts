@@ -64,3 +64,13 @@ export const ACCESSORY_FIELDS: Array<[string, string, number, number, number]> =
   ['veilLen', 'Bridal Veil Length', 40, 320, 0.1], ['waistReduction', 'Corset Reduction', 0, 18, 0.1],
   ['corsetPanels', 'Corset Panel Count', 6, 12, 2],
 ];
+
+/** Per-piece weave override label to the fibre texture it uses in the assembled view. */
+export const WEAVE_OVERRIDE_MAP: Record<string, string> = {
+  'Sheer Power Mesh': 'sheer_mesh',
+  'Opaque Knit / Spandex': 'knit',
+  'Crisp Woven': 'woven',
+  'Rib Knit': 'rib',
+  'Open Linen': 'open_woven',
+  'Twill / Denim': 'twill',
+};

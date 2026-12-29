@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TABS, normalize } from './formLogic';
 import type { FormState } from './formLogic';
-import { applySizePreset, buildConfig, defaultMeasurementState, generateForTab, readBody, setUnits } from './generation';
+import { applyMeasurementsCm, applyProfileJson, applySizePreset, buildConfig, defaultMeasurementState, generateForTab, profileToJson, readBody, setUnits } from './generation';
 import { ACCESSORY_STYLES, CROCHET_STYLES, MACRAME_STYLES, PERFORMANCE_STYLES, WOVEN_STYLES } from '../engine/catalogs';
 
 const tab = (id: string) => TABS.find((t) => t.id === id)!;
@@ -112,5 +112,32 @@ describe('measurements', () => {
     const cfg = buildConfig(t, s);
     expect(cfg['grain_angle']).toBe(90);
     expect('grain' in cfg).toBe(false);
+  });
+});
+
+describe('measurement profiles', () => {
+  it('saves in the desktop app format and loads back', () => {
+    const ms = defaultMeasurementState();
+    applySizePreset(ms, 'US 14 (XL)');
+    const text = profileToJson(ms);
+    const data = JSON.parse(text);
+    expect(data.body_measurements_cm.full_bust).toBe(107);
+    expect(data.accessory_measurements_cm.thigh_girth).toBeGreaterThan(0);
+    const other = defaultMeasurementState();
+    applyProfileJson(other, text);
+    expect(readBody(other).fullBust).toBe(107);
+    expect(readBody(other).waist).toBe(85);
+  });
+
+  it('rejects a file that is not a profile', () => {
+    expect(() => applyProfileJson(defaultMeasurementState(), '{"x":1}')).toThrow(/profile/);
+  });
+
+  it('applies measurements given in centimetres even when the screen is in inches', () => {
+    const ms = defaultMeasurementState();
+    setUnits(ms, 'in');
+    applyMeasurementsCm(ms, { waist: 80 });
+    expect(ms.units).toBe('cm');
+    expect(readBody(ms).waist).toBe(80);
   });
 });

@@ -35,6 +35,41 @@ export function readAccessory(ms: MeasurementState): AccessoryMeasurements {
   return { ...DEFAULT_ACCESSORY_MEASUREMENTS, ...ms.accessory } as AccessoryMeasurements;
 }
 
+/** Apply measurements given in centimetres (from a project or profile file) to the on-screen state. */
+export function applyMeasurementsCm(ms: MeasurementState, body: Partial<BodyMeasurements>, acc?: Partial<AccessoryMeasurements>): void {
+  ms.units = 'cm';
+  for (const [k] of BODY_FIELDS) {
+    const v = body[k];
+    if (typeof v === 'number') ms.body[k] = v;
+  }
+  if (typeof body.bustMode === 'string') ms.bustMode = body.bustMode;
+  if (acc) {
+    for (const [k] of ACCESSORY_FIELDS) {
+      const v = (acc as Record<string, unknown>)[k];
+      if (typeof v === 'number') ms.accessory[k] = v;
+    }
+  }
+}
+
+const snakeKey = (k: string): string => k.replace(/[A-Z]/g, (m) => '_' + m.toLowerCase());
+const camelKey = (k: string): string => k.replace(/_([a-z0-9])/g, (_m, c: string) => c.toUpperCase());
+const mapObject = (o: Record<string, unknown>, f: (k: string) => string): Record<string, unknown> => Object.fromEntries(Object.entries(o).map(([k, v]) => [f(k), v]));
+
+/** A saved measurement profile uses the same keys as the desktop app: body_measurements_cm and accessory_measurements_cm. */
+export function profileToJson(ms: MeasurementState): string {
+  return JSON.stringify({
+    body_measurements_cm: mapObject({ ...readBody(ms) }, snakeKey),
+    accessory_measurements_cm: mapObject({ ...readAccessory(ms) }, snakeKey),
+  }, null, 2);
+}
+
+export function applyProfileJson(ms: MeasurementState, text: string): void {
+  const data = JSON.parse(text) as Record<string, Record<string, unknown> | undefined>;
+  const body = data['body_measurements_cm'];
+  if (!body) throw new Error('This does not look like a measurement profile.');
+  applyMeasurementsCm(ms, mapObject(body, camelKey) as Partial<BodyMeasurements>, data['accessory_measurements_cm'] ? (mapObject(data['accessory_measurements_cm']!, camelKey) as Partial<AccessoryMeasurements>) : undefined);
+}
+
 export function setUnits(ms: MeasurementState, units: Units): void {
   if (units === ms.units) return;
   const factor = units === 'cm' ? IN : 1 / IN;

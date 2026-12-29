@@ -1,21 +1,29 @@
+import { BOLT_WIDTHS_CM, CATENARY_MATERIALS, DART_ROTATION_TARGETS, PIECE_WEAVE_OVERRIDES, TRIM_MODIFIERS } from '../engine/catalogs';
+import { calculateBoltNesting } from '../engine/drapexdHand';
 import { writeDxf } from '../engine/dxfWriter';
 import { exportDxfAama, exportPdfA0, exportPdfTiled } from '../engine/exporters';
 import { renderPdf } from '../engine/pdfRender';
+import { loadProjectJson, saveProjectJson } from '../engine/project';
 import { cupDiffCm, estimatedCupLabel } from '../engine/types';
 import type { GenerationResult, PatternPiece } from '../engine/types';
 import { AssembledView, BACKDROPS } from './assembledView';
 import { download, el } from './dom';
-import { EditHistory, addCutout, addHardware, buildHud, clearCutouts, clearHardware, resetPiece } from './editing';
 import type { Child } from './dom';
+import {
+  DEFAULT_OVERRIDE, EditHistory, addCatenary, addCutout, addHardware, applyTrim, buildHud, clearCatenaries, clearCutouts, clearHardware, resetPiece,
+  rotateDart, setColorOverride, setWeaveOverride,
+} from './editing';
+import { FIBER_COLORS } from './fabricTile';
 import { TABS, normalize } from './formLogic';
 import type { FieldDef, FormState, FormValue, TabDef } from './formLogic';
 import {
-  applySizePreset, defaultMeasurementState, generateForTab, readBody, setUnits,
+  applyMeasurementsCm, applyProfileJson, applySizePreset, defaultMeasurementState, generateForTab, profileToJson, readAccessory, readBody, setUnits,
 } from './generation';
 import type { MeasurementState, Units } from './generation';
 import { ACCESSORY_FIELDS, ATTACHMENT_MODES, BODY_FIELDS, BUST_MODES, CUTOUT_SHAPES, HARDWARE_TYPES, SIZE_PRESETS_CM } from './options';
-import { FIBER_COLORS } from './fabricTile';
 import { PatternView } from './patternView';
+
+type Panel = 'body' | 'garment' | 'pattern';
 
 export function startApp(root: HTMLElement): void {
   const ms: MeasurementState = defaultMeasurementState();
@@ -25,6 +33,8 @@ export function startApp(root: HTMLElement): void {
   let result: GenerationResult | null = null;
   let showSa = true;
   let showSupport = true;
+  let showCroquis = true;
+  let vCutDarts = true;
   let timer: number | undefined;
   const history = new EditHistory();
 
@@ -33,15 +43,18 @@ export function startApp(root: HTMLElement): void {
   let viewTab = 0;
   let backdrop = BACKDROPS[0]!;
   let fiberName = Object.keys(FIBER_COLORS)[0]!;
+  let outputIndex = 0;
+  let syncing = false;
   const coverage = el('span', { class: 'coverage', text: 'Fiber Coverage: --%' });
-  const hud = el('div', { class: 'hud', text: 'Click a piece to select it. Drag to pan, scroll to zoom.' });
+  const hud = el('div', { class: 'hud', text: 'Tap or click a piece to select it. Drag to pan, pinch or scroll to zoom.' });
   const manifest = el('pre', { class: 'manifest' });
+  const nesting = el('pre', { class: 'manifest' });
   const tableBox = el('div', { class: 'table-box' });
   const measurementsBox = el('div', { class: 'panel measurements' });
   const tabsBox = el('div', { class: 'tab-buttons' });
   const formBox = el('div', { class: 'panel form' });
   const outputTabs = el('div', { class: 'tab-buttons small' });
-  let outputIndex = 0;
+  const layout = el('div', { class: 'layout' });
 
   // ---------------------------------------------------------------------------------------- generation
   function schedule(): void {
@@ -56,6 +69,7 @@ export function startApp(root: HTMLElement): void {
       view.selected = 0;
       drawResult(true);
       drawOutputs();
+      refreshNesting();
     } catch (e) {
       setHud(`Could not generate this pattern: ${(e as Error).message}`, true);
     }
@@ -64,7 +78,7 @@ export function startApp(root: HTMLElement): void {
   function refreshViz(): void {
     if (!result || viewTab !== 1) return;
     try {
-      const cov = viz.render(result, FIBER_COLORS[fiberName]!, backdrop);
+      const cov = viz.render(result, FIBER_COLORS[fiberName]!, backdrop, readBody(ms), showCroquis);
       if (result.discipline === 'Hybrid Multi-Craft' || result.discipline === 'Performance & Activewear') {
         coverage.textContent = 'Multi-Zone / Sheer-Opaque Density Active';
       } else {
@@ -80,6 +94,7 @@ export function startApp(root: HTMLElement): void {
     if (!result) return;
     view.render(result, { showSa, showSupport }, fit);
     updateHud();
+    syncOverrides();
     refreshViz();
   }
 
@@ -98,10 +113,15 @@ export function startApp(root: HTMLElement): void {
     view.refresh();
     drawOutputs();
     updateHud();
+    syncOverrides();
     refreshViz();
+    refreshNesting();
   }
 
-  view.onSelect = () => updateHud();
+  view.onSelect = () => {
+    updateHud();
+    syncOverrides();
+  };
   view.onBeforeEdit = () => {
     if (result) history.push(result);
   };
@@ -109,16 +129,26 @@ export function startApp(root: HTMLElement): void {
     drawOutputs();
     updateHud();
     refreshViz();
+    refreshNesting();
   };
   view.onInfo = (text) => updateHud(text);
 
   // ---------------------------------------------------------------------------------------- outputs
+  function refreshNesting(): void {
+    if (!result) return;
+    try {
+      nesting.textContent = calculateBoltNesting(result, BOLT_WIDTHS_CM[boltSel.value] ?? 152);
+    } catch (e) {
+      nesting.textContent = `Could not calculate yardage: ${(e as Error).message}`;
+    }
+  }
+
   function drawOutputs(): void {
     if (!result) return;
     manifest.textContent = result.seamMapText;
     tableBox.replaceChildren();
     const table = el('table', { class: 'craft-table' });
-    const headers: string[] = result.craftTableHeaders.length > 0 ? result.craftTableHeaders : ['Piece Name', 'Type', 'Cut Qty / Craft Zone', 'Construction Notes'];
+    const headers: string[] = result.craftTableHeaders.length > 0 ? result.craftTableHeaders : ['Piece Name', 'Type', 'Cut Qty / Overrides', 'Construction Notes'];
     const rows: string[][] =
       result.craftTableHeaders.length > 0
         ? result.craftTableRows
@@ -128,11 +158,12 @@ export function startApp(root: HTMLElement): void {
     tableBox.append(table);
     manifest.style.display = outputIndex === 0 ? 'block' : 'none';
     tableBox.style.display = outputIndex === 1 ? 'block' : 'none';
+    nesting.style.display = outputIndex === 2 ? 'block' : 'none';
   }
 
   function drawOutputTabs(): void {
     outputTabs.replaceChildren();
-    ['Seam, Elastic & Hardware BOM Manifest', 'Pieces / Crochet / Macramé Table'].forEach((title, i) => {
+    ['Seam, Elastic & Hardware BOM Manifest', 'Pieces / Crochet / Macramé Table', 'Fabric Bolt Nesting & Yardage'].forEach((title, i) => {
       const b = el('button', { class: i === outputIndex ? 'tab active' : 'tab', text: title });
       b.addEventListener('click', () => {
         outputIndex = i;
@@ -171,7 +202,7 @@ export function startApp(root: HTMLElement): void {
       box.addEventListener('change', () => commit(box.checked));
       return el('label', { class: 'check' }, box, ' ' + f.label);
     }
-    const input = el('input', { type: 'number', min: String(f.min ?? ''), max: String(f.max ?? ''), step: String(f.step ?? 'any') });
+    const input = el('input', { type: 'number', inputmode: 'decimal', min: String(f.min ?? ''), max: String(f.max ?? ''), step: String(f.step ?? 'any') });
     input.value = String(s[f.key]);
     input.disabled = !enabled;
     input.addEventListener('change', () => {
@@ -182,7 +213,7 @@ export function startApp(root: HTMLElement): void {
   }
 
   function numberRow(label: string, value: number, min: number, max: number, step: number, onChange: (v: number) => void): HTMLElement {
-    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(step) });
+    const input = el('input', { type: 'number', inputmode: 'decimal', min: String(min), max: String(max), step: String(step) });
     input.value = String(Math.round(value * 100) / 100);
     input.addEventListener('change', () => {
       const v = Number(input.value);
@@ -234,7 +265,7 @@ export function startApp(root: HTMLElement): void {
   }
 
   function drawMeasurements(): void {
-    measurementsBox.replaceChildren(el('h3', { text: 'Body Size & Fit Engine' }));
+    measurementsBox.replaceChildren(el('h3', { text: 'Body Size & Saved Profiles' }));
     const units = el('select', {});
     for (const [v, label] of [['cm', 'Centimeters (cm)'], ['in', 'Inches (in)']] as const) {
       const o = el('option', { value: v, text: label });
@@ -275,6 +306,10 @@ export function startApp(root: HTMLElement): void {
       el('label', { class: 'row' }, el('span', { class: 'lbl', text: 'Preset:' }), preset),
       el('label', { class: 'row' }, el('span', { class: 'lbl', text: 'Bust Fit:' }), bust),
       cup,
+      el('div', { class: 'bar flush' },
+        button('Save Profile', 'secondary', () => download('measurement_profile.json', profileToJson(ms), 'application/json')),
+        button('Load Profile', 'secondary', () => profileInput.click()),
+      ),
       el('h3', { text: "Women's Tailoring Measurements" }),
     );
     for (const [key, label] of BODY_FIELDS) {
@@ -285,7 +320,6 @@ export function startApp(root: HTMLElement): void {
       }));
     }
   }
-
 
   // ---------------------------------------------------------------------------------------- editing
   function selectOf(options: string[], value: string): HTMLSelectElement {
@@ -299,7 +333,7 @@ export function startApp(root: HTMLElement): void {
   }
 
   function numberOf(value: number, min: number, max: number, step: number, prefix: string): { wrap: HTMLElement; get: () => number } {
-    const input = el('input', { type: 'number', min: String(min), max: String(max), step: String(step), class: 'narrow' });
+    const input = el('input', { type: 'number', inputmode: 'decimal', min: String(min), max: String(max), step: String(step), class: 'narrow' });
     input.value = String(value);
     const get = (): number => {
       const v = Number(input.value);
@@ -331,36 +365,74 @@ export function startApp(root: HTMLElement): void {
     if (result && history.redo(result)) afterEdit();
   };
 
+  const pieceColor = selectOf([DEFAULT_OVERRIDE, ...Object.keys(FIBER_COLORS)], DEFAULT_OVERRIDE);
+  const pieceWeave = selectOf(PIECE_WEAVE_OVERRIDES as string[], DEFAULT_OVERRIDE);
+  pieceColor.addEventListener('change', () => {
+    if (!syncing) withPiece((r, p) => { setColorOverride(r, history, p, pieceColor.value); })();
+  });
+  pieceWeave.addEventListener('change', () => {
+    if (!syncing) withPiece((r, p) => { setWeaveOverride(r, history, p, pieceWeave.value); })();
+  });
+
+  function syncOverrides(): void {
+    const p = view.selectedPiece();
+    if (!p) return;
+    syncing = true;
+    pieceColor.value = p.colorOverride ?? DEFAULT_OVERRIDE;
+    pieceWeave.value = p.weaveOverride ?? DEFAULT_OVERRIDE;
+    syncing = false;
+  }
+
   const cutShape = selectOf(CUTOUT_SHAPES, CUTOUT_SHAPES[0]!);
   const cutW = numberOf(6, 1.5, 30, 0.5, 'W:');
   const cutH = numberOf(9, 1.5, 40, 0.5, 'H:');
   const cutAng = numberOf(0, -180, 180, 5, '∠');
+  const catMat = selectOf(CATENARY_MATERIALS as string[], (CATENARY_MATERIALS as string[])[0]!);
+  const catSag = numberOf(7, 1, 35, 0.5, 'Sag:');
   const hwType = selectOf(HARDWARE_TYPES, HARDWARE_TYPES[0]!);
   const hwW = numberOf(12, 1, 50, 0.5, 'W:');
   const hwH = numberOf(14, 1, 45, 0.5, 'H:');
   const hwQty = numberOf(6, 2, 24, 1, 'Qty:');
   const hwAtt = selectOf(ATTACHMENT_MODES, ATTACHMENT_MODES[0]!);
+  const dartSel = selectOf(DART_ROTATION_TARGETS as string[], (DART_ROTATION_TARGETS as string[])[0]!);
+  const trimSel = selectOf(TRIM_MODIFIERS as string[], (TRIM_MODIFIERS as string[])[0]!);
+  const boltSel = selectOf(Object.keys(BOLT_WIDTHS_CM), Object.keys(BOLT_WIDTHS_CM)[2]!);
+  boltSel.addEventListener('change', refreshNesting);
 
-  const snapBox = checkbox('Snap 0.5 cm', true, (v) => {
-    view.snap = v;
-  });
   const editBar = el('div', { class: 'bar' },
     editToggle,
-    snapBox,
+    checkbox('Snap 0.5cm', true, (v) => { view.snap = v; }),
     button('Undo', 'secondary', doUndo),
     button('Redo', 'secondary', doRedo),
     button('Reset Piece', 'secondary', withPiece((r, p) => { resetPiece(r, history, p); })),
     button('Fit View', 'secondary', () => view.fit()),
+    'Piece Color:', pieceColor, 'Weave:', pieceWeave,
   );
   const cutBar = el('div', { class: 'bar' },
     'Cutout:', cutShape, cutW.wrap, cutH.wrap, cutAng.wrap,
-    button('+ Add Cutout', 'cutout', withPiece((r, p) => { addCutout(r, history, p, cutShape.value, cutW.get(), cutH.get(), cutAng.get(), 'Bias Binding'); })),
-    button('Clear', 'secondary', withPiece((r, p) => { clearCutouts(r, history, p); })),
+    button('+ Cutout', 'cutout', withPiece((r, p) => { addCutout(r, history, p, cutShape.value, cutW.get(), cutH.get(), cutAng.get(), 'Bias Binding'); })),
+    button('Clr', 'secondary', withPiece((r, p) => { clearCutouts(r, history, p); })),
+    '| Drape:', catMat, catSag.wrap,
+    button('+ Catenary', 'accent', withPiece((r, p) => { addCatenary(r, history, p, catSag.get(), catMat.value); })),
+    button('Clr', 'secondary', withPiece((r, p) => { clearCatenaries(r, history, p); })),
   );
   const hwBar = el('div', { class: 'bar' },
     'Hardware:', hwType, hwW.wrap, hwH.wrap, hwQty.wrap, hwAtt,
-    button('+ Add Hardware', 'hardware', withPiece((r, p) => { addHardware(r, history, p, hwType.value, hwW.get(), hwH.get(), 0, Math.round(hwQty.get()), hwAtt.value); })),
-    button('Clear', 'secondary', withPiece((r, p) => { clearHardware(r, history, p); })),
+    button('+ Hardware', 'hardware', withPiece((r, p) => { addHardware(r, history, p, hwType.value, hwW.get(), hwH.get(), 0, Math.round(hwQty.get()), hwAtt.value); })),
+    button('Clr', 'secondary', withPiece((r, p) => { clearHardware(r, history, p); })),
+  );
+  const modBar = el('div', { class: 'bar' },
+    'Dart:', dartSel,
+    button('Rotate Dart', 'secondary', withPiece((r, p) => { rotateDart(r, history, p, dartSel.value); })),
+    '| Trim:', trimSel,
+    button('Apply Trim / Pleats', 'accent', withPiece((r, p) => { applyTrim(r, history, p, trimSel.value); })),
+    '| Bolt:', boltSel,
+    button('Yardage Report', 'secondary', () => {
+      outputIndex = 2;
+      drawOutputTabs();
+      drawOutputs();
+      refreshNesting();
+    }),
   );
 
   document.addEventListener('keydown', (e) => {
@@ -370,8 +442,8 @@ export function startApp(root: HTMLElement): void {
     const k = e.key.toLowerCase();
     if (k === 'z' && !e.shiftKey) { e.preventDefault(); doUndo(); }
     else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); doRedo(); }
+    else if (k === 's') { e.preventDefault(); saveProject(); }
   });
-
 
   // ---------------------------------------------------------------------------------------- view tabs
   const backdropSel = selectOf(BACKDROPS, backdrop);
@@ -384,9 +456,10 @@ export function startApp(root: HTMLElement): void {
     fiberName = colorSel.value;
     refreshViz();
   });
-  const editorPane = el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, hud, view.root as unknown as Node);
+  const editorPane = el('div', { class: 'view-wrap' }, editBar, cutBar, hwBar, modBar, hud, view.root as unknown as Node);
   const vizPane = el('div', { class: 'view-wrap' },
-    el('div', { class: 'bar' }, 'Backdrop:', backdropSel, 'Fiber / Fabric Color:', colorSel, coverage),
+    el('div', { class: 'bar' }, 'Backdrop:', backdropSel, 'Fiber / Fabric Color:', colorSel,
+      checkbox('Body Croquis', true, (v) => { showCroquis = v; refreshViz(); }), coverage),
     viz.root as unknown as Node,
   );
   const viewTabs = el('div', { class: 'tab-buttons' });
@@ -405,6 +478,75 @@ export function startApp(root: HTMLElement): void {
     });
   }
   vizPane.style.display = 'none';
+
+  // ---------------------------------------------------------------------------------------- projects
+  const projectInput = el('input', { type: 'file', accept: '.json,application/json', class: 'hidden' });
+  const profileInput = el('input', { type: 'file', accept: '.json,application/json', class: 'hidden' });
+
+  function saveProject(): void {
+    if (!result) return;
+    const ui = {
+      web: { tab_index: tabIndex, forms, units: ms.units, size_preset: sizePreset, show_sa: showSa, show_support: showSupport, show_croquis: showCroquis, color: fiberName, backdrop },
+    };
+    download('clothing_project.json', saveProjectJson(readBody(ms), readAccessory(ms), ui, result), 'application/json');
+  }
+
+  async function openProject(file: File): Promise<void> {
+    try {
+      const loaded = loadProjectJson(await file.text());
+      applyMeasurementsCm(ms, loaded.body, loaded.accessory);
+      const web = (loaded.uiState as Record<string, any>)['web'] as Record<string, any> | undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
+      if (web) {
+        if (typeof web['tab_index'] === 'number' && TABS[web['tab_index']]) tabIndex = web['tab_index'];
+        if (Array.isArray(web['forms'])) {
+          TABS.forEach((t, i) => {
+            const saved = web['forms'][i];
+            if (saved && typeof saved === 'object') {
+              Object.assign(forms[i]!, saved);
+              normalize(t, forms[i]!);
+            }
+          });
+        }
+        if (typeof web['size_preset'] === 'string') sizePreset = web['size_preset'];
+        if (typeof web['show_sa'] === 'boolean') showSa = web['show_sa'];
+        if (typeof web['show_support'] === 'boolean') showSupport = web['show_support'];
+        if (typeof web['show_croquis'] === 'boolean') showCroquis = web['show_croquis'];
+        if (typeof web['color'] === 'string' && web['color'] in FIBER_COLORS) fiberName = web['color'];
+        if (typeof web['backdrop'] === 'string' && BACKDROPS.includes(web['backdrop'])) backdrop = web['backdrop'];
+        if (web['units'] === 'in') setUnits(ms, 'in');
+      }
+      result = loaded.result;
+      history.clear();
+      view.selected = 0;
+      drawMeasurements();
+      drawTabs();
+      drawForm();
+      drawResult(true);
+      drawOutputs();
+      refreshNesting();
+      setHud(`Opened project: ${result.styleTitle}`, false);
+    } catch (e) {
+      setHud(`Could not open that file: ${(e as Error).message}`, true);
+    }
+  }
+
+  projectInput.addEventListener('change', () => {
+    const f = projectInput.files?.[0];
+    if (f) void openProject(f);
+    projectInput.value = '';
+  });
+  profileInput.addEventListener('change', async () => {
+    const f = profileInput.files?.[0];
+    profileInput.value = '';
+    if (!f) return;
+    try {
+      applyProfileJson(ms, await f.text());
+      drawMeasurements();
+      schedule();
+    } catch (e) {
+      setHud(`Could not open that profile: ${(e as Error).message}`, true);
+    }
+  });
 
   // ---------------------------------------------------------------------------------------- header
   function button(label: string, cls: string, onClick: () => void): HTMLElement {
@@ -432,32 +574,50 @@ export function startApp(root: HTMLElement): void {
   }
 
   const header = el('div', { class: 'toolbar' }, ...([
-    button('Generate / Reset Pattern', 'primary', regenerate),
-    button('Export DXF (DrapeXD Net / 0 SA)', '', guarded((r) => download('pattern_drapexd_net.dxf', writeDxf(exportDxfAama(r, '', true).toModel()), 'application/dxf'))),
-    button('Export DXF (Cut / With SA)', 'secondary', guarded((r) => download('pattern_production_cut.dxf', writeDxf(exportDxfAama(r, '', false).toModel()), 'application/dxf'))),
-    button('Print A0 Plotter PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfA0(r, '').ops).save('pattern_A0_1to1.pdf'))),
-    button('Print Tiled Letter PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'US Letter').ops).save('pattern_tiled_letter.pdf'))),
-    button('Print Tiled A4 PDF (1:1)', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'A4').ops).save('pattern_tiled_a4.pdf'))),
+    button('Generate / Reset', 'primary', regenerate),
+    button('Save Project', 'secondary', saveProject),
+    button('Load Project', 'secondary', () => projectInput.click()),
+    button('Export DXF (DrapeXD 3D-Ready)', 'primary3d', guarded((r) => download('pattern_drapexd_3d_ready.dxf', writeDxf(exportDxfAama(r, '', true, true, true, true, vCutDarts).toModel()), 'application/dxf'))),
+    checkbox('V-Cut Darts', true, (v) => { vCutDarts = v; }),
+    button('DXF (Net / 0 SA)', 'secondary', guarded((r) => download('pattern_drapexd_net.dxf', writeDxf(exportDxfAama(r, '', true).toModel()), 'application/dxf'))),
+    button('DXF (Cut/SA)', 'secondary', guarded((r) => download('pattern_production_cut.dxf', writeDxf(exportDxfAama(r, '', false, false, false, false, false).toModel()), 'application/dxf'))),
+    button('A0 PDF', 'secondary', guarded((r) => renderPdf(exportPdfA0(r, '').ops).save('pattern_A0_1to1.pdf'))),
+    button('Tiled Letter PDF', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'US Letter').ops).save('pattern_tiled_letter.pdf'))),
+    button('Tiled A4 PDF', 'secondary', guarded((r) => renderPdf(exportPdfTiled(r, '', 'A4').ops).save('pattern_tiled_a4.pdf'))),
     button('Seam & BOM Text', 'secondary', guarded((r) => download('pattern_seam_map.txt', r.seamMapText, 'text/plain'))),
-    checkbox('Show Seam Allowance', true, (v) => { showSa = v; drawResult(false); }),
-    checkbox('Show Support Pieces', true, (v) => { showSupport = v; drawResult(false); }),
+    checkbox('SA', true, (v) => { showSa = v; drawResult(false); }),
+    checkbox('Support', true, (v) => { showSupport = v; drawResult(false); }),
   ] as Child[]));
 
-  root.replaceChildren(
-    el('h1', { class: 'title', text: "Clothing Designer — Parametric Pattern Studio" }),
-    header,
-    el('div', { class: 'layout' },
-      measurementsBox,
-      el('div', { class: 'col middle' }, tabsBox, formBox),
-      el('div', { class: 'col right' },
-        viewTabs,
-        editorPane,
-        vizPane,
-        outputTabs,
-        el('div', { class: 'outputs' }, manifest, tableBox),
-      ),
+  // ---------------------------------------------------------------------------------------- panels (phones and tablets show one at a time)
+  const panelSwitch = el('div', { class: 'panel-switch' });
+  function showPanel(p: Panel): void {
+    layout.dataset['panel'] = p;
+    panelSwitch.replaceChildren();
+    ([['body', 'Body'], ['garment', 'Garment'], ['pattern', 'Pattern']] as const).forEach(([id, label]) => {
+      const b = el('button', { class: id === p ? 'tab active' : 'tab', text: label });
+      b.addEventListener('click', () => showPanel(id));
+      panelSwitch.append(b);
+    });
+  }
+
+  layout.append(
+    el('div', { class: 'pane pane-body' }, measurementsBox),
+    el('div', { class: 'pane pane-garment col middle' }, tabsBox, formBox),
+    el('div', { class: 'pane pane-pattern col right' },
+      viewTabs, editorPane, vizPane, outputTabs,
+      el('div', { class: 'outputs' }, manifest, tableBox, nesting),
     ),
   );
+  root.replaceChildren(
+    el('h1', { class: 'title', text: 'Clothing Designer — Parametric Pattern Studio' }),
+    header,
+    panelSwitch,
+    layout,
+    projectInput,
+    profileInput,
+  );
+  showPanel('pattern');
   drawMeasurements();
   drawTabs();
   drawForm();

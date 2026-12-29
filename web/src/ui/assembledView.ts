@@ -1,8 +1,10 @@
-import type { GenerationResult, Point2D } from '../engine/types';
+import type { BodyMeasurements, GenerationResult, Point2D } from '../engine/types';
 import { buildAssembly } from './assembly';
 import type { AssemblyItem } from './assembly';
 import { svg } from './dom';
-import { buildDensityTile, darker, lightness } from './fabricTile';
+import { WEAVE_OVERRIDE_MAP } from './options';
+import { attachPinchZoom } from './viewport';
+import { buildDensityTile, darker, FIBER_COLORS, lightness } from './fabricTile';
 import type { Tile } from './fabricTile';
 
 export const BACKDROPS = ['Transparency Checkerboard', 'Contrast Backing (Warm Tan)', 'High-Contrast Dark Studio', 'Light Studio'];
@@ -30,6 +32,12 @@ export class AssembledView {
     this.defs = svg('defs');
     this.scene = svg('g') as SVGGElement;
     this.root = svg('svg', { class: 'pattern-svg', preserveAspectRatio: 'xMidYMid meet' }, this.defs, this.scene) as SVGSVGElement;
+    attachPinchZoom(this.root, () => this.view, (v) => {
+      this.view = v;
+      this.apply();
+    }, () => {
+      this.drag = null;
+    });
     this.root.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = this.root.getBoundingClientRect();
@@ -60,17 +68,17 @@ export class AssembledView {
   }
 
   /** Returns the fibre coverage of the default texture, in percent. */
-  render(result: GenerationResult, fiberHex: string, backdrop: string): number {
+  render(result: GenerationResult, fiberHex: string, backdrop: string, body: BodyMeasurements | null = null, showCroquis = true): number {
     this.root.setAttribute('style', backdropCss(backdrop));
     this.defs.replaceChildren();
     this.scene.replaceChildren();
     const vp = result.vizParams as Record<string, unknown>;
     const tiles = new Map<string, { id: string; tile: Tile }>();
-    const patternFor = (params: Record<string, unknown>): { id: string; tile: Tile } => {
-      const key = JSON.stringify(params);
+    const patternFor = (params: Record<string, unknown>, hex: string = fiberHex): { id: string; tile: Tile } => {
+      const key = JSON.stringify(params) + hex;
       let hit = tiles.get(key);
       if (!hit) {
-        const tile = buildDensityTile(params, fiberHex, SCALE);
+        const tile = buildDensityTile(params, hex, SCALE);
         const id = `fiber${tiles.size}`;
         const pat = svg('pattern', { id, patternUnits: 'userSpaceOnUse', width: tile.widthCm, height: tile.heightCm });
         pat.append(svg('image', { href: tile.canvas.toDataURL(), width: tile.widthCm, height: tile.heightCm, preserveAspectRatio: 'none' }));
@@ -95,8 +103,12 @@ export class AssembledView {
         return t;
       }
       if (item.kind === 'shape') {
-        const params = (item.piece.vizOverride as Record<string, unknown> | null) ?? vp;
-        const fill = patternFor(params).id;
+        const piece = item.piece;
+        let params = (piece.vizOverride as Record<string, unknown> | null) ?? vp;
+        const weave = piece.weaveOverride ? WEAVE_OVERRIDE_MAP[piece.weaveOverride] : undefined;
+        if (weave) params = { ...params, discipline: 'Woven & Knit', weave };
+        const pieceHex = piece.colorOverride ? FIBER_COLORS[piece.colorOverride] ?? fiberHex : fiberHex;
+        const fill = patternFor(params, pieceHex).id;
         const g = svg('g');
         for (const s of item.shapes) {
           g.append(svg('path', { d: path([s.outer, ...s.holes]), 'fill-rule': 'evenodd', fill: `url(#${fill})`, stroke: edge, 'stroke-width': px(1.8), 'stroke-linejoin': 'round' }));
@@ -112,6 +124,25 @@ export class AssembledView {
         }
         for (const [x, y] of item.drills) g.append(svg('circle', { cx: x, cy: y, r: px(3), fill: '#1e293b', stroke: '#eab308', 'stroke-width': px(3.2) }));
         return g;
+      }
+      if (item.kind === 'croquis') {
+        const g = svg('g');
+        const skin = { fill: 'rgba(216,184,158,0.45)', stroke: 'rgba(235,205,180,0.67)', 'stroke-width': px(1.4), 'stroke-linejoin': 'round' };
+        g.append(svg('path', { d: path([item.body]), ...skin }));
+        g.append(svg('ellipse', { cx: item.head.cx, cy: item.head.cy, rx: item.head.rx, ry: item.head.ry, ...skin }));
+        const guide = { stroke: 'rgba(245,222,198,0.47)', 'stroke-width': px(0.9), 'stroke-dasharray': `${px(4)} ${px(3)}`, fill: 'none' };
+        for (const [a, b] of item.guides) g.append(svg('line', { x1: a[0], y1: a[1], x2: b[0], y2: b[1], ...guide }));
+        for (const [x, y] of item.markers) g.append(svg('circle', { cx: x, cy: y, r: 0.7, ...guide }));
+        return g;
+      }
+      if (item.kind === 'catenary') {
+        const pearl = item.material.includes('Pearl');
+        const color = pearl ? '#f8fafc' : item.material.includes('Chain') ? '#eab308' : '#ede0cc';
+        const d = 'M' + item.pts.map(([x, y]) => `${x.toFixed(3)} ${y.toFixed(3)}`).join('L');
+        return svg('path', { d, fill: 'none', stroke: color, 'stroke-width': px(2.6), 'stroke-linecap': pearl ? 'butt' : 'round', ...(pearl ? { 'stroke-dasharray': `${px(2.6)} ${px(2.6)}` } : {}) });
+      }
+      if (item.kind === 'pleat') {
+        return svg('line', { x1: item.a[0], y1: item.a[1], x2: item.b[0], y2: item.b[1], stroke: edge, 'stroke-width': px(0.9), 'stroke-dasharray': `${px(4)} ${px(3)}` });
       }
       if (item.kind === 'tie') {
         return svg('line', { x1: item.a[0], y1: item.a[1], x2: item.b[0], y2: item.b[1], stroke: fiberHex, 'stroke-width': px(tieW), 'stroke-linecap': 'round' });
@@ -129,11 +160,12 @@ export class AssembledView {
       minY = Math.min(minY, y);
       maxY = Math.max(maxY, y);
     };
-    for (const item of buildAssembly(result).items) {
+    for (const item of buildAssembly(result, body, showCroquis).items) {
       const node = draw(item);
       if (node) this.scene.append(node);
       if (item.kind === 'shape') for (const s of item.shapes) for (const [x, y] of s.outer) grow(x, y);
       else if (item.kind === 'title') grow(item.x, item.y);
+      else if (item.kind === 'croquis') for (const [x, y] of item.body) grow(x, y);
       else if (item.kind === 'fringe') grow(item.x, item.y2);
     }
     if (Number.isFinite(minX)) {

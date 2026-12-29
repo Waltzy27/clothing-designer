@@ -3,7 +3,7 @@ import { ACCESSORY_STYLES, CROCHET_STYLES, MACRAME_STYLES, PERFORMANCE_STYLES, W
 import { buildAssembly } from './assembly';
 import type { AssemblyItem } from './assembly';
 import { TABS } from './formLogic';
-import { defaultMeasurementState, generateForTab } from './generation';
+import { defaultMeasurementState, generateForTab, readBody } from './generation';
 
 const tab = (id: string) => TABS.find((t) => t.id === id)!;
 const categories = (o: unknown): string[] => Object.keys(o as Record<string, unknown>);
@@ -14,6 +14,9 @@ function coordinates(item: AssemblyItem): number[] {
     case 'shape': return item.shapes.flatMap((s) => [...s.outer, ...s.holes.flat()].flatMap((p) => [p[0], p[1]]));
     case 'hardware': return [...item.lines.flat(), ...item.drills].flatMap((p) => [p[0], p[1]]);
     case 'tie': return [...item.a, ...item.b];
+    case 'pleat': return [...item.a, ...item.b];
+    case 'catenary': return item.pts.flatMap((p) => [p[0], p[1]]);
+    case 'croquis': return [...item.body.flatMap((p) => [p[0], p[1]]), item.head.cx, item.head.cy, ...item.markers.flatMap((p) => [p[0], p[1]])];
     default: return [item.x, item.y1, item.y2];
   }
 }
@@ -37,7 +40,7 @@ describe('assembled garment scene', () => {
           s['category'] = cat;
           t.onChange!('category', s);
         }
-        const scene = buildAssembly(generateForTab(t, ms, s));
+        const scene = buildAssembly(generateForTab(t, ms, s), readBody(ms), true);
         expect(scene.items.filter((i) => i.kind === 'shape').length, `${id} / ${cat}`).toBeGreaterThan(0);
         for (const item of scene.items) for (const v of coordinates(item)) expect(Number.isFinite(v), `${id} / ${cat}`).toBe(true);
       }
@@ -60,5 +63,16 @@ describe('assembled garment scene', () => {
     const scene = buildAssembly(generateForTab(t, ms, s));
     const first = scene.items[0]!;
     expect(first.kind === 'title' && first.text.startsWith('CORSET FLAT-LAY')).toBe(true);
+  });
+
+  it('draws the body croquis behind garments and moves the titles up', () => {
+    const t = tab('woven');
+    const scene = buildAssembly(generateForTab(t, ms, t.defaults()), readBody(ms), true);
+    expect(scene.items[0]!.kind).toBe('croquis');
+    expect(scene.items.filter((i) => i.kind === 'croquis')).toHaveLength(2);
+    const title = scene.items.find((i) => i.kind === 'title') as Extract<AssemblyItem, { kind: 'title' }>;
+    expect(title.y).toBe(-28);
+    const without = buildAssembly(generateForTab(t, ms, t.defaults()), readBody(ms), false);
+    expect(without.items.some((i) => i.kind === 'croquis')).toBe(false);
   });
 });

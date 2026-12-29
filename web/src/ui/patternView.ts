@@ -1,7 +1,9 @@
+import { solveCatenaryCurve } from '../engine/drapexd';
 import { layoutPieces } from '../engine/exporters';
 import { extractControlIndices } from '../engine/geometry';
 import type { GenerationResult, PatternPiece, Point2D } from '../engine/types';
 import { svg } from './dom';
+import { attachPinchZoom } from './viewport';
 import { beginNodeDrag, commitPiece, moveFeature, moveNode } from './editing';
 import type { NodeDrag } from './editing';
 
@@ -28,6 +30,7 @@ export class PatternView {
   private opts: ViewOptions = { showSa: true, showSupport: true };
   private placed: Array<[PatternPiece, number, number]> = [];
   private ctrlOverride: number[] | null = null;
+  private coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   selected = 0;
   editMode = true;
   snap = true;
@@ -39,10 +42,16 @@ export class PatternView {
   constructor() {
     this.scene = svg('g') as SVGGElement;
     this.root = svg('svg', { class: 'pattern-svg', preserveAspectRatio: 'xMidYMid meet' }, this.scene) as SVGSVGElement;
+    attachPinchZoom(this.root, () => this.view, (v) => {
+      this.view = v;
+      this.applyView();
+      if (this.editMode) this.refresh();
+    }, () => this.cancelDrag());
     this.root.addEventListener('wheel', (e) => this.onWheel(e), { passive: false });
     this.root.addEventListener('pointerdown', (e) => this.onDown(e));
     this.root.addEventListener('pointermove', (e) => this.onMove(e));
     this.root.addEventListener('pointerup', () => this.onUp());
+    this.root.addEventListener('pointercancel', () => this.cancelDrag());
   }
 
   render(result: GenerationResult, opts: ViewOptions, fit = true): void {
@@ -91,6 +100,18 @@ export class PatternView {
     return this.placed[this.selected]?.[0] ?? null;
   }
 
+  /** Stop whatever the finger or mouse was doing (a second finger arrived, or the pointer was cancelled). */
+  private cancelDrag(): void {
+    const d = this.drag;
+    this.drag = null;
+    if (d && (d.kind === 'node' || d.kind === 'feature') && this.result) {
+      this.ctrlOverride = null;
+      commitPiece(this.result, d.kind === 'node' ? d.nd.piece : d.piece);
+      this.refresh();
+      this.onEdited();
+    }
+  }
+
   private applyView(): void {
     const v = this.view;
     this.root.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`);
@@ -132,6 +153,16 @@ export class PatternView {
     if (this.opts.showSa) for (const h of p.computedCutHoles) g.append(poly(h, '#fda4af', 1.1, { 'stroke-dasharray': '4 3' }));
     for (const d of p.darts) g.append(line(d, '#f72585', 1.4));
     for (const l of p.internalLines) g.append(line(l, '#c084fc', 1.2, { 'stroke-dasharray': '2 3' }));
+    for (const [p0, p1, mv] of p.pleatLines) {
+      g.append(line([p0, p1], mv === 'M' ? '#a855f7' : '#22d3ee', mv === 'M' ? 1.4 : 1.3, mv === 'M' ? {} : { 'stroke-dasharray': '4 3' }));
+      const t = svg('text', { x: p0[0] + ox - 0.7, y: p0[1] + oy + 0.9, 'font-size': 1.2, 'font-weight': 700, fill: mv === 'M' ? '#c084fc' : '#22d3ee', class: 'piece-label' });
+      t.textContent = mv;
+      g.append(t);
+    }
+    for (const cat of p.catenaries) {
+      const [curve] = solveCatenaryCurve([cat.x1Cm, cat.y1Cm], [cat.x2Cm, cat.y2Cm], cat.sagCm);
+      g.append(line(curve, '#fde047', 2.0, { 'stroke-dasharray': '2 3' }));
+    }
     for (const l of p.hwInternalLines) g.append(line(l, '#fbbf24', 2.2));
     for (const [x, y] of p.hwDrillHoles) g.append(svg('circle', { cx: x + ox, cy: y + oy, r: 0.5, fill: '#181c22', stroke: '#fbbf24', 'stroke-width': 1.5, ...common }));
     for (const [x, y] of p.drillHoles) g.append(svg('circle', { cx: x + ox, cy: y + oy, r: 0.4, fill: 'none', stroke: '#f72585', 'stroke-width': 1.4, ...common }));
@@ -160,11 +191,11 @@ export class PatternView {
       if (!v) return;
       const locked = p.onFold && Math.abs(v[0]) < 0.05;
       g.append(svg('circle', {
-        cx: v[0] + ox, cy: v[1] + oy, r: 5.5 * k, fill: locked ? '#ffd166' : '#38bdf8', stroke: '#0f172a',
+        cx: v[0] + ox, cy: v[1] + oy, r: (this.coarse ? 11 : 5.5) * k, fill: locked ? '#ffd166' : '#38bdf8', stroke: '#0f172a',
         'stroke-width': 1.6, 'data-node': pos, class: 'handle', ...common,
       }));
     });
-    const half = 6 * k;
+    const half = (this.coarse ? 12 : 6) * k;
     p.cutouts.forEach((c, i) => g.append(svg('rect', {
       x: c.cxCm + ox - half, y: c.cyCm + oy - half, width: 2 * half, height: 2 * half, fill: '#f43f5e', stroke: '#ffffff',
       'stroke-width': 1.6, 'data-cutout': i, class: 'handle', ...common,

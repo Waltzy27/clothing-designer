@@ -45,3 +45,31 @@ button.hardware { background: #b45309; }
 button.hardware:hover { background: #d97706; }
 .handle { cursor: grab; }
 .coverage { color: #80ed99; font-weight: 700; padding-left: 12px; }
+
+.hidden { display: none; }
+.bar.flush { padding: 0; border: 0; margin: 4px 0; }
+button.primary3d { background: #7c3aed; }
+button.primary3d:hover { background: #8b5cf6; }
+button.accent { background: #0e7490; }
+button.accent:hover { background: #0891b2; }
+.pane { min-height: 0; display: flex; flex-direction: column; }
+.pane-body > .panel { flex: 1; }
+.pane-garment > .panel { flex: 1; }
+.panel-switch { display: none; gap: 3px; }
+.pattern-svg { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+@supports (height: 100dvh) { #app { height: 100dvh; } }
+@media (max-width: 1100px) {
+  .layout { grid-template-columns: 1fr; }
+  .pane { display: none; }
+  .layout[data-panel='body'] .pane-body, .layout[data-panel='garment'] .pane-garment, .layout[data-panel='pattern'] .pane-pattern { display: flex; }
+  .panel-switch { display: flex; }
+  .toolbar { gap: 4px; }
+  .outputs { height: 160px; }
+}
+@media (pointer: coarse) {
+  button, select, input[type=number] { min-height: 40px; font-size: 16px; }
+  .check { min-height: 40px; }
+  input[type=checkbox] { width: 22px; height: 22px; }
+  .narrow { width: 72px; }
+  .row .lbl { flex-basis: 120px; }
+}

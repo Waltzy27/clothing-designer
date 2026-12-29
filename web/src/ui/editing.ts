@@ -1,8 +1,9 @@
+import { applyPleatsOrScallopsToPiece, generateFlounceOrRuffleForPiece, rotateBodiceDart } from '../engine/drapexd';
 import { createCutoutFeature, createHardwareAnchor } from '../engine/factories';
 import { recomputeResultTablesAndManifest } from '../engine/generators';
 import { computeLiveSeamDeltas, deformPieceSmooth, polylineLength, pyRound } from '../engine/geometry';
 import { recomputePieceGeometry } from '../engine/polygon';
-import type { CutoutFeature, GenerationResult, HardwareAnchor, PatternPiece, Point2D } from '../engine/types';
+import type { GenerationResult, PatternPiece, Point2D } from '../engine/types';
 
 const clonePts = (pts: readonly Point2D[]): Point2D[] => pts.map((p) => [p[0], p[1]] as Point2D);
 
@@ -13,45 +14,30 @@ export function commitPiece(result: GenerationResult, piece: PatternPiece): void
 }
 
 // ------------------------------------------------------------------------------------------------ undo / redo
-interface PieceSnapshot {
-  sewOutline: Point2D[];
-  cutouts: CutoutFeature[];
-  hardware: HardwareAnchor[];
+// A snapshot is a deep copy of every piece, so undo also removes added trim pieces and restores overrides, pleats and catenaries.
+function captureSnapshot(result: GenerationResult): PatternPiece[] {
+  return structuredClone(result.pieces);
 }
 
-function captureSnapshot(result: GenerationResult): PieceSnapshot[] {
-  return result.pieces.map((p) => ({
-    sewOutline: clonePts(p.sewOutline),
-    cutouts: p.cutouts.map((c) => ({ ...c })),
-    hardware: p.hardware.map((h) => ({ ...h })),
-  }));
-}
-
-function restoreSnapshot(result: GenerationResult, snap: PieceSnapshot[]): void {
-  result.pieces.forEach((p, i) => {
-    const s = snap[i];
-    if (!s) return;
-    p.sewOutline = clonePts(s.sewOutline);
-    p.cutouts = s.cutouts.map((c) => ({ ...c }));
-    p.hardware = s.hardware.map((h) => ({ ...h }));
-    recomputePieceGeometry(p);
-  });
+function restoreSnapshot(result: GenerationResult, snap: PatternPiece[]): void {
+  result.pieces = structuredClone(snap);
+  for (const p of result.pieces) recomputePieceGeometry(p);
   recomputeResultTablesAndManifest(result);
 }
 
 export class EditHistory {
-  private undoStack: PieceSnapshot[][] = [];
-  private redoStack: PieceSnapshot[][] = [];
+  private undoStack: PatternPiece[][] = [];
+  private redoStack: PatternPiece[][] = [];
 
   clear(): void {
     this.undoStack = [];
     this.redoStack = [];
   }
 
-  /** Call before changing anything. Keeps the last 40 states, like the desktop app. */
+  /** Call before changing anything. Keeps the last 35 states, like the desktop app. */
   push(result: GenerationResult): void {
     this.undoStack.push(captureSnapshot(result));
-    if (this.undoStack.length > 40) this.undoStack.shift();
+    if (this.undoStack.length > 35) this.undoStack.shift();
     this.redoStack = [];
   }
 
@@ -143,8 +129,80 @@ export function resetPiece(result: GenerationResult, history: EditHistory, piece
   piece.sewOutline = clonePts(piece.originalSewOutline);
   piece.cutouts = [];
   piece.hardware = [];
+  piece.catenaries = [];
+  piece.pleatLines = [];
+  piece.colorOverride = null;
+  piece.weaveOverride = null;
   commitPiece(result, piece);
   return true;
+}
+
+// ------------------------------------------------------------------------------------------------ v10 customiser
+export const DEFAULT_OVERRIDE = 'Default (Global)';
+
+export function setColorOverride(result: GenerationResult, history: EditHistory, piece: PatternPiece, label: string): boolean {
+  const val = label === DEFAULT_OVERRIDE ? null : label;
+  if (piece.colorOverride === val) return false;
+  history.push(result);
+  piece.colorOverride = val;
+  recomputeResultTablesAndManifest(result);
+  return true;
+}
+
+export function setWeaveOverride(result: GenerationResult, history: EditHistory, piece: PatternPiece, label: string): boolean {
+  const val = label === DEFAULT_OVERRIDE ? null : label;
+  if (piece.weaveOverride === val) return false;
+  history.push(result);
+  piece.weaveOverride = val;
+  recomputeResultTablesAndManifest(result);
+  return true;
+}
+
+/** Drapes between the last two hardware anchors if there are at least two, otherwise across the upper part of the piece. */
+export function addCatenary(result: GenerationResult, history: EditHistory, piece: PatternPiece, sagCm: number, material: string): void {
+  history.push(result);
+  let p1: Point2D;
+  let p2: Point2D;
+  if (piece.hardware.length >= 2) {
+    const h1 = piece.hardware[piece.hardware.length - 2]!;
+    const h2 = piece.hardware[piece.hardware.length - 1]!;
+    p1 = [h1.cxCm, h1.cyCm];
+    p2 = [h2.cxCm, h2.cyCm];
+  } else {
+    const { minX, maxX, minY, maxY } = extents(piece);
+    const yAnc = minY + (maxY - minY) * 0.25;
+    p1 = [minX + (maxX - minX) * 0.15, yAnc];
+    p2 = [maxX - (maxX - minX) * 0.15, yAnc];
+  }
+  piece.catenaries.push({ x1Cm: p1[0], y1Cm: p1[1], x2Cm: p2[0], y2Cm: p2[1], sagCm, material });
+  recomputeResultTablesAndManifest(result);
+}
+
+export function clearCatenaries(result: GenerationResult, history: EditHistory, piece: PatternPiece): boolean {
+  if (piece.catenaries.length === 0) return false;
+  history.push(result);
+  piece.catenaries = [];
+  recomputeResultTablesAndManifest(result);
+  return true;
+}
+
+export function rotateDart(result: GenerationResult, history: EditHistory, piece: PatternPiece, target: string): void {
+  history.push(result);
+  rotateBodiceDart(piece, target);
+  commitPiece(result, piece);
+}
+
+/** Flounces and ruffles add a new support piece; pleats and scallops reshape the selected piece. */
+export function applyTrim(result: GenerationResult, history: EditHistory, piece: PatternPiece, mode: string): void {
+  history.push(result);
+  if (mode.includes('Flounce') || mode.includes('Ruffle')) {
+    const added = generateFlounceOrRuffleForPiece(piece, mode);
+    if (added) result.pieces.push(added);
+  } else {
+    applyPleatsOrScallopsToPiece(piece, mode);
+    recomputePieceGeometry(piece);
+  }
+  recomputeResultTablesAndManifest(result);
 }
 
 // ------------------------------------------------------------------------------------------------ dragging
